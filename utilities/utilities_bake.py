@@ -63,6 +63,16 @@ class BakeMode:
 		self.channel = channel          # Name of the Principled BSDF input to bake
 
 
+def is_color_target():
+	"""Blender has its own setting to bake into the active color attribute, and not into an image"""
+	return bpy.context.scene.render.bake.target == 'VERTEX_COLORS'
+
+
+def get_color_target(mesh, active_name):
+	"""Name of the active color attribute, or of the one that a bake has to create"""
+	return active_name if active_name in mesh.color_attributes else utilities_color.new_color_layer_name
+
+
 def get_bsdfs(tree):
 	"""Principled BSDF nodes, each one with the node tree it belongs to, including those inside of node groups"""
 	bsdfs = []
@@ -364,7 +374,7 @@ def store_bake_settings():
 			(scene.render, ('engine',)),
 			(scene.cycles, ('device', 'samples', 'use_denoising')),
 			(scene.render.bake, (
-				'target', 'margin', 'normal_r', 'normal_g', 'normal_b', 'use_pass_direct', 'use_pass_indirect', 'use_pass_color'))
+				'margin', 'normal_r', 'normal_g', 'normal_b', 'use_pass_direct', 'use_pass_indirect', 'use_pass_color'))
 		)
 		for name in names
 	]
@@ -597,7 +607,9 @@ class BakeSet:
 		if len(self.objects_cage) > 0 and len(self.objects_low) != len(self.objects_cage):
 			return f"{len(self.objects_cage)}x cage objects do not match {len(self.objects_low)}x low poly objects for '{self.name}'"
 
-		# Check for UV maps
+		# Check for UV maps. Vertex colors don't need them, but without them Blender 5.0 crashes.
+		if is_color_target() and settings.bversion >= 5.1:
+			return ""
 		for obj in self.objects_low:
 			if len(obj.data.uv_layers) == 0:
 				return f"No UV map available for '{obj.name}'"
@@ -663,9 +675,7 @@ def setup_vertex_color_id_material(obj, materials):
 	if tt_settings().color_assign_mode == 'VERTEXCOLORS':
 		color_id = utilities_color.get_color_layer(obj.data, utilities_color.color_id_layer_name)
 		if color_id and color_id.domain == 'CORNER':
-			colors = np.empty(len(color_id.data) * 4, dtype=np.float32)
-			color_id.data.foreach_get('color', colors)
-			layer.data.foreach_set('color', colors)
+			layer.data.foreach_set('color', utilities_color.get_colors(color_id).ravel())
 			obj.data.update()
 			return
 

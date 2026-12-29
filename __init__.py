@@ -599,6 +599,13 @@ class TexToolsSettings(PropertyGroup):
 		('2', '2x', 'Render 2x and downsample'), 
 		('4', '4x', 'Render 4x and downsample')], name = "AA", default = '1'
 	)
+	bake_channel : EnumProperty(items= 
+		[('RGB', 'RGB', 'Bake the color, and keep the alpha'), 
+		('R', 'R', 'Bake the brightness into the red channel, and keep the other channels'), 
+		('G', 'G', 'Bake the brightness into the green channel, and keep the other channels'), 
+		('B', 'B', 'Bake the brightness into the blue channel, and keep the other channels'), 
+		('A', 'A', 'Bake the brightness into the alpha channel, and keep the color')], name = "Channel", default = 'RGB'
+	)
 	# Default Color Space have to be Linear as the first bake mode loaded in the UI before refreshing the bake mode is Tangent Normal
 	bake_color_space : EnumProperty(items= 
 		[('sRGB', 'sRGB', 'Standard RGB output color space for the baked texture'), 
@@ -1067,7 +1074,10 @@ class UI_PT_Panel_Bake(Panel):
 
 		# Bake Button
 		count = 0
-		if tt_settings().bake_force == "Single" and len(settings.sets) > 0:
+		to_colors = utilities_bake.is_color_target()
+		if to_colors:
+			count = sum(len(bset.objects_low) for bset in settings.sets)
+		elif tt_settings().bake_force == "Single" and len(settings.sets) > 0:
 			count = 1
 		else:
 			count = len(settings.sets)
@@ -1082,41 +1092,55 @@ class UI_PT_Panel_Bake(Panel):
 		if settings.bake_error != "":
 			col.label(text=settings.bake_error, icon='ERROR')
 
+		# Image or color attribute
+		col.separator()
+		col.prop(context.scene.render.bake, "target", text="")
+		if to_colors:
+			row = col.row(align=True)
+			row.prop(tt_settings(), "bake_channel", expand=True)
+			meshes = [obj.data for bset in settings.sets for obj in bset.objects_low]
+			names = dict.fromkeys(utilities_bake.get_color_target(mesh, mesh.color_attributes.active_color_name) for mesh in meshes)
+			if names:
+				col.label(text=f"Into {', '.join(names)}", icon='FORWARD')
+
 		col.separator()
 		col_tr = col.column(align=True)
 		row = col_tr.row(align=True)
 		col = row.column(align=True)
 
-		col.label(text="AA:")
-		col.label(text="CS:")
+		if not to_colors:
+			col.label(text="AA:")
+			col.label(text="CS:")
 		if preferences.bool_bake_back_color == 'CUSTOM':
 			col.label(text="BG:")
 
 		col = row.column(align=True)
 		col.scale_x = 1.75
 
-		# anti aliasing
-		col.prop(tt_settings(), "bake_sampling", text="", icon_value =icon_get("bake_anti_alias"))
-		
-		# Color Space selector
-		col.prop(tt_settings(), "bake_color_space", text="", icon_value =icon_get("bake_color_space"))
+		if not to_colors:
+			# anti aliasing
+			col.prop(tt_settings(), "bake_sampling", text="", icon_value =icon_get("bake_anti_alias"))
+			
+			# Color Space selector
+			col.prop(tt_settings(), "bake_color_space", text="", icon_value =icon_get("bake_color_space"))
 
 		# Background Color Picker
 		if preferences.bool_bake_back_color == 'CUSTOM':
 			col.prop(tt_settings(), "bake_back_color", text="")
 
-		# Keep the previous image
-		col = box.column(align=True)
-		col.prop(context.scene.render.bake, "use_clear", text="Clear Image")
 		image_name = ""
-		if tt_settings().bake_force == "Single" and not context.scene.render.bake.use_clear and settings.sets:
-			image_name = op_bake.get_image_names(settings.sets, bake_mode)[0]
-			col.label(text=f"Into {image_name}", icon='FORWARD')
+		if not to_colors:
+			# Keep the previous image
+			col = box.column(align=True)
+			col.prop(context.scene.render.bake, "use_clear", text="Clear Image")
+			if tt_settings().bake_force == "Single" and not context.scene.render.bake.use_clear and settings.sets:
+				image_name = op_bake.get_image_names(settings.sets, bake_mode)[0]
+				col.label(text=f"Into {image_name}", icon='FORWARD')
 
-		# Automatic saving
-		col.prop(tt_settings(), "bake_autosave")
-		if tt_settings().bake_autosave:
-			col.prop(tt_settings(), "bake_autosave_path", text="")
+			# Automatic saving
+			col.prop(tt_settings(), "bake_autosave")
+			if tt_settings().bake_autosave:
+				col.prop(tt_settings(), "bake_autosave_path", text="")
 		
 		col = box.column(align=True)
 

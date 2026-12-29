@@ -429,6 +429,22 @@ If the names don't match yet, select the objects and click **Organize**. It comp
 
 If a material of the set uses a tiled image, TexTools bakes the same tiles into a new tiled image. Curvature only supports the first tile.
 
+### Bake To Vertex Colors
+
+Any mode except Curvature can also be stored in the mesh, for example to pack masks for a game engine:
+
+1. Choose **Active Color Attribute** in the list below the Bake button. It's the same option as in the render settings of Blender.
+2. Choose the channel. **RGB** stores the color. **R**, **G**, **B**, and **A** store its brightness in a single channel. The other channels don't change, so you can bake AO into **R**, Cavity into **G**, and so on.
+3. Click **Bake**. The number on the button shows how many objects get colors. High-poly objects, cages, and floaters work the same as for images.
+
+The bake goes into the active attribute of each low-poly object, whose name is shown in the panel. If there is none, TexTools creates one for the corners of the faces, called `Color`, with black in the other channels. You can undo the bake.
+
+- There is one color for each vertex or corner, so the detail depends on the density of the mesh. Image options such as the size, padding, and anti-aliasing don't matter.
+- For AO, raise **Samples** if neighboring vertices look uneven.
+- To see the colors, set **Color** to **Attribute** in the Viewport Shading options of the 3D View.
+- In Blender 5.0, the low poly needs a UV map. Later versions don't need it.
+- If masks look too bright after an FBX export, set **Vertex Colors** to **Linear** in the export options.
+
 ### Solve Bake Problems
 
 | Problem | Solution |
@@ -437,6 +453,7 @@ If a material of the set uses a tiled image, TexTools bakes the same tiles into 
 | "Need high and low" | Select both objects, and check their names. |
 | "Materials needed" or "BSDF nodes needed" | Give the object a material with a Principled BSDF. |
 | "Color attributes needed" | Add a color attribute to the mesh, or choose another bake mode. |
+| "This mode needs an image" | Curvature can't be baked to vertex colors. Try Cavity, or choose **Image Textures** below the Bake button. |
 | "No UV map available" | Unwrap the low poly. |
 | "UDIM Tiles can't be kept" | Turn on **Clear Image**. The bake then replaces the whole image. |
 | The number of cage and low-poly objects doesn't match | Add the missing cage, or deselect the cages. |
@@ -688,7 +705,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 **Related Blender tools**
 
 - Partial: Bake extends `bpy.ops.object.bake` with bake sets, generated target images, single-channel material bakes, Color ID and vertex-color sources, UDIM handling, and post-processing of the baked images.
-- Same: The Cage and Clear Image options are `scene.render.bake.use_cage` and `scene.render.bake.use_clear`, and Auto Save uses `Image.save()`. TexTools always bakes into a separate image when Clear Image is off, and merges it with the previous one at the end, so that anti-aliasing, Glossiness, and Curvature only change the new pixels. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
+- Same: The Cage option, Clear Image, and the choice between an image and the active color attribute are `use_cage`, `use_clear`, and `target` in `scene.render.bake`, and Auto Save uses `Image.save()`. TexTools always bakes into a separate image when Clear Image is off, and merges it with the previous one at the end, so that anti-aliasing, Glossiness, and Curvature only change the new pixels. Vertex colors are baked into a temporary attribute, because Blender always replaces all four channels. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers

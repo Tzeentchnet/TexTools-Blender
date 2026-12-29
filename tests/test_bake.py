@@ -614,6 +614,21 @@ class BakeResults(BakeCase):
 				self.assertIn('use_clear', names)
 				self.assertEqual([names.count("Into other_metallic"), names.count("other_metallic")], [expected, expected])
 
+		# The options of the images make no difference for vertex colors
+		image_options = {'bake_sampling', 'bake_color_space', 'use_clear', 'bake_autosave'}
+		self.assertTrue(image_options < set(names))
+		self.assertNotIn('bake_channel', names)
+		second = full_plane("two_low")
+		second.data.color_attributes.new("masks", 'BYTE_COLOR', 'CORNER')
+		activate(low, high, second, mode='OBJECT')
+		bpy.context.scene.render.bake.target = 'VERTEX_COLORS'
+		try:
+			names = draw()
+		finally:
+			bpy.context.scene.render.bake.target = 'IMAGE_TEXTURES'
+		self.assertFalse(image_options & set(names))
+		self.assertTrue({'target', 'bake_channel', 'bake_cage_extrusion', "Bake 2x", "Into Color, masks"} <= set(names), names)
+
 	def test_autosave_packed(self):
 		"""The pixels packed in the Blender file must not come back in place of the new bake."""
 		import tempfile
@@ -1003,6 +1018,286 @@ class BakeKeep(BakeCase):
 					self.bake('base_color', obj)
 				self.assertClose(self.pixel(bpy.data.images["thing_base_color"]), (0, 1, 0, 1), 0.02)
 				self.assertEqual([m.name for m in bpy.data.materials], ["m"])
+
+
+class BakeToColors(BakeCase):
+	"""Issue #185: bake into a channel of the active color attribute."""
+
+	def setUp(self):
+		super().setUp()
+		bpy.context.scene.render.bake.target = 'VERTEX_COLORS'
+		self.addCleanup(setattr, bpy.context.scene.render.bake, 'target', 'IMAGE_TEXTURES')
+
+	def bake(self, mode, *objects, channel='RGB'):
+		tt().bake_channel = channel
+		activate(*objects, mode='OBJECT')
+		bpy.context.scene.TT_bake_mode = mode + '.bip'
+		sub('settings').sets = sub('utilities.utilities_bake').get_bake_sets()
+		self.run_op('uv.textools_bake')
+		self.assertFalse([image.name for image in bpy.data.images if image.source != 'VIEWER'])
+
+	def grid(self, name, left=0.0, right=1.0, z=0.0, material=None, uv=True):
+		"""Two quads side by side"""
+		middle = (left + right) / 2
+		obj = new_mesh_object(
+			name, [(x, y, z) for y in (0, 1) for x in (left, middle, right)], [(0, 1, 4, 3), (1, 2, 5, 4)], [(0, 0)] * 8)
+		if uv:
+			for corner, loop in zip(obj.data.uv_layers[0].data, obj.data.loops):
+				corner.uv = obj.data.vertices[loop.vertex_index].co[:2]
+		else:
+			obj.data.uv_layers.remove(obj.data.uv_layers[0])
+		if material:
+			obj.data.materials.append(material)
+		return obj
+
+	def add(self, obj, name="target", data_type='FLOAT_COLOR', domain='CORNER', color=(0.1, 0.2, 0.3, 0.4)):
+		attributes = obj.data.color_attributes
+		attribute = attributes.new(name, data_type, domain)
+		for item in attribute.data:
+			item.color = color
+		attributes.active_color_name = name
+
+	def colors(self, obj, name="target"):
+		return [tuple(item.color) for item in obj.data.color_attributes[name].data]
+
+	def assertColors(self, colors, expected, delta=0.01):
+		for color in colors:
+			self.assertClose(color, expected, delta)
+
+	def test_color(self):
+		"""The active attribute changes, whatever its kind is, and the alpha doesn't."""
+		for data_type in ('BYTE_COLOR', 'FLOAT_COLOR'):
+			for domain in ('CORNER', 'POINT'):
+				for with_high in (False, True):
+					with self.subTest(data_type=data_type, domain=domain, with_high=with_high):
+						self.setUp()
+						tt().bake_cage_extrusion = 0.2
+						material = new_material("m", Base_Color=(0.8, 0.5, 0.05, 1))
+						low = self.grid("thing_low", material=None if with_high else material)
+						objects = [low] + ([self.grid("thing_high", z=0.1, material=material)] if with_high else [])
+						self.add(low, "other")
+						self.add(low, "target", data_type, domain)
+						other = self.colors(low, "other")
+						low.data.color_attributes.default_color_name = "other"
+						self.bake('base_color', *objects)
+						self.assertColors(self.colors(low), (0.8, 0.5, 0.05, 0.4))
+						attributes = low.data.color_attributes
+						self.assertEqual(self.colors(low, "other"), other)
+						self.assertEqual(sorted(a.name for a in attributes), ["other", "target"])
+						self.assertEqual((attributes["target"].data_type, attributes["target"].domain), (data_type, domain))
+						self.assertEqual((attributes.active_color_name, attributes.default_color_name), ("target", "other"))
+						self.assertEqual([m.name for m in bpy.data.materials], ["m"])
+
+	def test_channels(self):
+		"""Several maps can share an attribute. The other channels keep their exact values."""
+		for data_type in ('BYTE_COLOR', 'FLOAT_COLOR'):
+			for i, channel in enumerate('RGBA'):
+				with self.subTest(data_type=data_type, channel=channel):
+					self.setUp()
+					obj = self.grid("thing", material=new_material("m", Metallic=0.75))
+					self.add(obj, data_type=data_type)
+					before = self.colors(obj)
+					self.bake('metallic', obj, channel=channel)
+					after = self.colors(obj)
+					for old, new in zip(before, after):
+						self.assertClose(new[i], 0.75, 0.01)
+						self.assertEqual(new[:i] + new[i + 1:], old[:i] + old[i + 1:])
+
+	def test_channel_of_a_color(self):
+		"""A single channel gets the brightness."""
+		obj = self.grid("thing", material=new_material("m", Base_Color=(0, 1, 0, 1)))
+		self.add(obj)
+		self.bake('base_color', obj, channel='B')
+		self.assertColors(self.colors(obj), (0.1, 0.2, 0.7152, 0.4))
+
+	def test_new_attribute(self):
+		for channel, depth, expected in (
+				('RGB', '8', (0.8, 0.5, 0.05, 1)), ('G', '8', (0, 0.5311, 0, 1)), ('A', '32', (0, 0, 0, 0.5311))):
+			with self.subTest(channel=channel, depth=depth):
+				self.setUp()
+				obj = self.grid("thing", material=new_material("m", Base_Color=(0.8, 0.5, 0.05, 1)))
+				prefs().bake_32bit_float = depth
+				try:
+					self.bake('base_color', obj, channel=channel)
+				finally:
+					prefs().bake_32bit_float = '8'
+				attributes = obj.data.color_attributes
+				self.assertEqual([a.name for a in attributes], ["Color"])
+				self.assertEqual((attributes.active_color_name, attributes.default_color_name), ("Color", "Color"))
+				self.assertEqual((attributes[0].data_type, attributes[0].domain), ('FLOAT_COLOR' if depth == '32' else 'BYTE_COLOR', 'CORNER'))
+				self.assertColors(self.colors(obj, "Color"), expected)
+
+	def test_nothing_found(self):
+		"""Where the high poly is missing, the result is the background, like in an image."""
+		material = new_material("m", Base_Color=(0, 1, 0, 1))
+		for custom in (False, True):
+			with self.subTest(custom=custom):
+				self.setUp()
+				tt().bake_cage_extrusion = 0.2
+				low, high = self.grid("thing_low"), self.grid("thing_high", right=0.4, z=0.1, material=new_material("m", Roughness=0.3))
+				self.add(low, domain='POINT')
+				prefs().bool_bake_back_color = 'CUSTOM' if custom else 'DEFAULT'
+				tt().bake_back_color = 0.6, 0.6, 0.6, 1
+				try:
+					self.bake('glossiness', low, high)
+				finally:
+					prefs().bool_bake_back_color = 'DEFAULT'
+				for vertex, color in zip(low.data.vertices, self.colors(low)):
+					expected = 0.7 if vertex.co.x == 0 else 0.6 if custom else 0
+					self.assertClose(color, (*[expected] * 3, 0.4), 0.01)
+
+	def test_average_of_corners(self):
+		"""When only some corners of a vertex find the high poly, the other ones don't make its color darker."""
+		tt().bake_cage_extrusion = 0.2
+		low = new_mesh_object(
+			"thing_low", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (1, 0, -1), (1, 1, -1)], [(0, 1, 2, 3), (1, 4, 5, 2)], [(0, 0)] * 8)
+		self.add(low, domain='POINT')
+		self.bake('base_color', low, self.grid("thing_high", -0.5, 1.05, 0.1, new_material("m", Base_Color=(0, 0.8, 0, 1))))
+		colors = self.colors(low)
+		self.assertColors(colors[:4], (0, 0.8, 0, 0.4))
+		self.assertColors(colors[4:], (0, 0, 0, 0.4))
+
+	def test_floaters(self):
+		"""The second bake only adds the floaters, although Blender replaces all the colors."""
+		tt().bake_cage_extrusion = 0.2
+		low = self.grid("thing_low")
+		self.add(low)
+		self.bake(
+			'base_color', low, self.grid("thing_high", z=0.05, material=new_material("high", Base_Color=(1, 0, 0, 1))),
+			self.grid("thing_float", right=0.4, z=0.1, material=new_material("float", Base_Color=(0, 1, 0, 1))))
+		for loop, color in zip(low.data.loops, self.colors(low)):
+			is_floater = low.data.vertices[loop.vertex_index].co.x == 0
+			self.assertClose(color, (0, 1, 0, 0.4) if is_floater else (1, 0, 0, 0.4), 0.01)
+
+	def test_transparent_materials(self):
+		"""In these modes the alpha is the one of the material, and doesn't change the color."""
+		obj = self.grid("thing", material=new_material("m", Base_Color=(0, 1, 0, 1), Alpha=0.5))
+		self.add(obj, "clean")
+		activate(obj, mode='OBJECT')
+		bake_settings = bpy.context.scene.render.bake
+		bpy.context.scene.render.engine = 'CYCLES'
+		passes = bake_settings.use_pass_direct, bake_settings.use_pass_indirect
+		bake_settings.use_pass_direct = bake_settings.use_pass_indirect = False
+		try:
+			bpy.ops.object.bake(type='DIFFUSE')
+		finally:
+			bake_settings.use_pass_direct, bake_settings.use_pass_indirect = passes
+		clean = self.colors(obj, "clean")
+		self.assertClose(clean[0][3], 0.5, 0.01)
+		self.add(obj)
+		self.bake('diffuse', obj)
+		for color, expected in zip(self.colors(obj), clean):
+			self.assertClose(color, (*expected[:3], 0.4), 0.01)
+
+	def test_modes_that_read_colors(self):
+		"""Modes that use a color attribute of the same mesh as their source"""
+		obj = self.grid("thing", material=new_material("m"))
+		self.add(obj, "source", color=(0.9, 0.1, 0.4, 1))
+		self.add(obj)
+		obj.data.color_attributes.default_color_name = "source"
+		self.bake('color_attribute', obj)
+		self.assertColors(self.colors(obj), (0.9, 0.1, 0.4, 0.4))
+
+		for polygon in obj.data.polygons:
+			polygon.select = polygon.index == 1
+		self.bake('selection', obj, channel='G')
+		self.assertColors(self.colors(obj)[:4], (0.9, 0, 0.4, 0.4))
+		self.assertColors(self.colors(obj)[4:], (0.9, 1, 0.4, 0.4))
+		self.assertEqual(sorted(a.name for a in obj.data.color_attributes), ["source", "target"])
+
+		tt().color_assign_mode = 'VERTEXCOLORS'
+		self.add(obj, "TexTools_colorID", 'BYTE_COLOR', color=(0, 0.6, 0.1, 1))
+		obj.data.color_attributes.active_color_name = "target"
+		self.bake('id_material', obj)
+		self.assertColors(self.colors(obj), (0, 0.6, 0.1, 0.4))
+
+	def test_every_mode(self):
+		modes = sub('operators.op_bake').modes
+		for mode in modes:
+			with self.subTest(mode=mode):
+				self.setUp()
+				obj = self.grid("thing", material=new_material("m"))
+				self.add(obj)
+				if modes[mode].composite:
+					with self.assertRaisesRegex(RuntimeError, "poll"):
+						self.bake(mode, obj)
+					self.assertEqual(sub('settings').bake_error, "This mode needs an image")
+					self.assertColors(self.colors(obj), (0.1, 0.2, 0.3, 0.4))
+				else:
+					self.bake(mode, obj)
+				attributes = obj.data.color_attributes
+				self.assertEqual([a.name for a in attributes], ["target"])
+				self.assertEqual((attributes.active_color_name, attributes.default_color_name), ("target", "target"))
+
+	def test_several_objects(self):
+		"""Each object has its own colors, also when all the sets share one image."""
+		for force in ('None', 'Single', 'Multi'):
+			with self.subTest(force=force):
+				self.setUp()
+				tt().bake_force = force
+				objects = [self.grid(name, material=new_material(name, Metallic=value)) for name, value in (("one", 0.25), ("two", 0.75))]
+				copy = bpy.data.objects.new("three", objects[0].data)
+				bpy.context.collection.objects.link(copy)
+				self.bake('metallic', *objects, copy)
+				self.assertColors(self.colors(objects[0], "Color"), (*[0.25] * 3, 1))
+				self.assertColors(self.colors(objects[1], "Color"), (*[0.75] * 3, 1))
+				self.assertEqual([a.name for a in objects[0].data.color_attributes], ["Color"])
+
+	def test_without_uvs(self):
+		"""Vertex colors don't need a UV map, but Blender 5.0 crashes without one."""
+		tt().bake_cage_extrusion = 0.2
+		low = self.grid("thing_low", uv=False)
+		high = self.grid("thing_high", z=0.1, material=new_material("m", Metallic=0.75), uv=False)
+		self.assertFalse(low.data.uv_layers)
+		if bpy.app.version < (5, 1):
+			with self.assertRaisesRegex(RuntimeError, "No UV map"):
+				self.bake('metallic', low, high)
+			return
+		self.bake('metallic', low, high)
+		self.assertColors(self.colors(low, "Color"), (*[0.75] * 3, 1))
+		bpy.context.scene.render.bake.target = 'IMAGE_TEXTURES'
+		with self.assertRaisesRegex(RuntimeError, "No UV map"):
+			self.bake('metallic', low, high)
+
+	def test_failure(self):
+		op_bake = sub('operators.op_bake')
+		original = op_bake.cycles_bake
+
+		def fail(*args):
+			original(*args)
+			raise RuntimeError("Error: fake")
+		for with_attribute in (True, False):
+			with self.subTest(with_attribute=with_attribute):
+				self.setUp()
+				obj = self.grid("thing", material=new_material("m"))
+				if with_attribute:
+					self.add(obj)
+				attributes = obj.data.color_attributes
+				before = [a.name for a in attributes], attributes.active_color_name, attributes.default_color_name
+				op_bake.cycles_bake = fail
+				try:
+					for mode in ('metallic', 'id_element'):
+						with self.assertRaisesRegex(RuntimeError, "Baking failed"):
+							self.bake(mode, obj)
+				finally:
+					op_bake.cycles_bake = original
+				self.assertEqual(([a.name for a in attributes], attributes.active_color_name, attributes.default_color_name), before)
+				if with_attribute:
+					self.assertColors(self.colors(obj), (0.1, 0.2, 0.3, 0.4))
+
+	def test_undo(self):
+		obj = self.grid("thing", material=new_material("m", Metallic=0.75))
+		self.add(obj)
+		self.addCleanup(bpy.ops.ed.undo_push, message="End of the test")
+		with view_3d():
+			bpy.ops.ed.undo_push(message="Before")
+			self.bake('metallic', obj, channel='R')
+			self.assertColors(self.colors(obj), (0.75, 0.2, 0.3, 0.4))
+			bpy.ops.ed.undo()
+			obj = bpy.data.objects["thing"]
+			self.assertColors(self.colors(obj), (0.1, 0.2, 0.3, 0.4))
+			bpy.ops.ed.redo()
+			self.assertColors(self.colors(bpy.data.objects["thing"]), (0.75, 0.2, 0.3, 0.4))
 
 
 class BakeState(BakeCase):

@@ -16,7 +16,7 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 - [ ] **Show the cage in the 3D View**, so that Cage Extrusion and Ray Distance need less trial and error ([#247](https://github.com/franMarz/TexTools-Blender/issues/247)). Blender has no display for it.
 - [ ] **Keep UDIM images when Clear Image is off.** It only works with normal images now. Blender can bake into the existing tiles, but there is no way to copy a tiled image first, so a failed bake would damage it. Before Blender 5.2, the changes that aren't saved yet would also be lost.
 - [ ] **Pack several bakes into one image**, such as AO, Roughness, and Metallic for game engines. A fork by Patituerto has a version of this. Blender has nothing for it in its baking options.
-- [ ] **Bake to vertex colors**, with a choice of channel ([#185](https://github.com/franMarz/TexTools-Blender/issues/185)). Blender can already bake to the active color attribute with `target='VERTEX_COLORS'`. It has no choice of channel.
+- [ ] **Bake Curvature to vertex colors.** It is the only mode that needs an image, because it compares the pixels of a normal map. Upstream asks for it to pack masks ([#185](https://github.com/franMarz/TexTools-Blender/issues/185)). One way is to bake the image first, and then read it at the UVs of each corner.
 
 ## Interface And Documentation
 

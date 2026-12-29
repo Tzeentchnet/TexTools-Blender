@@ -1,11 +1,15 @@
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Color
 from ..settings import tt_settings, prefs
 
 material_prefix = "TT_color_"
 color_id_layer_name = "TexTools_colorID"
 temp_color_layer_name = "TexTools_temp"
+bake_color_layer_name = "TexTools_bake"
+new_color_layer_name = "Color"
+luminance = 0.2126, 0.7152, 0.0722
 gamma = 2.2
 
 
@@ -116,6 +120,12 @@ def remove_color_layer(mesh, name):
 
 	layers.remove(layer)
 	return True
+
+
+def get_colors(layer):
+	colors = np.empty(len(layer.data) * 4, dtype=np.float32)
+	layer.data.foreach_get('color', colors)
+	return colors.reshape(-1, 4)
 
 
 def assign_slot(obj, index):

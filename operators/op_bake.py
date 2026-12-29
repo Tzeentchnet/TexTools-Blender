@@ -65,6 +65,9 @@ modes = {
 # Modes that can be baked without any material
 material_free_modes = {'ao', 'normal_tangent', 'normal_object', 'curvature', 'environment', 'uv', 'shadow'}
 
+# Types of bake whose alpha is the one of the material. In the other ones, it tells which pixels or corners were baked.
+material_alpha_types = {'COMBINED', 'DIFFUSE', 'TRANSMISSION'}
+
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_bake"
@@ -115,8 +118,6 @@ class op(bpy.types.Operator):
 			if prefs().bake_device != 'DEFAULT':
 				bpy.context.scene.cycles.device = prefs().bake_device
 			bpy.context.scene.render.engine = modes[bake_mode].engine  # Switch render engine
-			# Make it sure that an Image, and not a Vertex Colors layer, is the target of the bake
-			bpy.context.scene.render.bake.target = 'IMAGE_TEXTURES'
 			# Disable denoising until it is properly implemented for baking
 			bpy.context.scene.cycles.use_denoising = False
 
@@ -143,6 +144,9 @@ class op(bpy.types.Operator):
 			bpy.context.view_layer.objects.active = active_object
 			if pre_selection_mode != 'OBJECT':
 				bpy.ops.object.mode_set(mode=pre_selection_mode)
+
+		if ub.is_color_target() and bpy.ops.ed.undo_push.poll():
+			bpy.ops.ed.undo_push(message="Bake")
 
 		elapsed = round(time.perf_counter()-startTime, 2)
 		self.report({'WARNING' if warnings else 'INFO'}, ". ".join((*dict.fromkeys(warnings), f"Baking finished in {elapsed}s")))
@@ -188,6 +192,9 @@ def get_bake_error(bake_mode):
 	"""Requirements of the bake mode that are not met by the bake sets"""
 	if not hasattr(bpy.context.scene, 'cycles'):
 		return "Cycles add-on needed"
+
+	if modes[bake_mode].composite and ub.is_color_target():
+		return "This mode needs an image"
 
 	if bake_mode in material_free_modes:
 		return ""
@@ -266,10 +273,60 @@ class BakeImage:
 			bpy.data.images.remove(self.image)
 
 
+class BakeColors:
+	"""Color attribute as the target of a bake. Blender bakes into a temporary one, whose colors are added at the end."""
+
+	def __init__(self, mesh, name):
+		self.mesh = mesh
+		self.name = name
+		self.baked = None
+		attributes = mesh.color_attributes
+		domain = attributes[name].domain if name in attributes else 'CORNER'
+		attributes.new(utilities_color.bake_color_layer_name, 'FLOAT_COLOR', domain)
+		attributes.active_color_name = utilities_color.bake_color_layer_name
+
+
+	def collect(self, mode):
+		"""Where a bake finds nothing, it leaves a transparent black, which must not replace the colors of the previous bake"""
+		colors = utilities_color.get_colors(self.mesh.color_attributes[utilities_color.bake_color_layer_name])
+		alpha = colors[:, 3:].copy()
+		if mode.type not in material_alpha_types:
+			# The color of a vertex is the average of its corners, and some of them may have found nothing
+			np.divide(colors, alpha, out=colors, where=alpha > 0)
+		self.baked = colors if self.baked is None else np.where(alpha > 0, colors, self.baked)
+
+
+	def finish(self, mode, channel):
+		"""Write the chosen channel into the target, which is created if there isn't one. Returns its name."""
+		attributes = self.mesh.color_attributes
+		attributes.remove(attributes[utilities_color.bake_color_layer_name])
+
+		baked = self.baked[:, :3]
+		if mode.invert:
+			baked = 1 - baked
+		baked[self.baked[:, 3] == 0] = get_background(mode)[:3]
+
+		if self.name in attributes:
+			colors = utilities_color.get_colors(attributes[self.name])
+		else:
+			data_type = 'FLOAT_COLOR' if prefs().bake_32bit_float == '32' else 'BYTE_COLOR'
+			self.name = attributes.new(self.name, data_type, 'CORNER').name
+			colors = np.zeros((len(baked), 4), dtype=np.float32)
+			colors[:, 3] = 1
+		if channel == 'RGB':
+			colors[:, :3] = baked
+		else:
+			colors[:, 'RGBA'.index(channel)] = baked @ np.array(utilities_color.luminance, dtype=np.float32)
+		attributes[self.name].data.foreach_set('color', colors.ravel())
+		self.mesh.update()
+		return self.name
+
+
 def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 	print(f"Bake '{bake_mode}'")
 
 	mode = get_mode(bake_mode)
+	to_colors = ub.is_color_target()
 	names = get_image_names(sets, bake_mode)
 	materials = ub.TempMaterials()
 	tuned_materials = set()
@@ -282,6 +339,10 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 			hide_render[obj] = obj.hide_render
 			if obj not in bset.objects_cage:
 				materials.store(obj)
+		if to_colors:
+			for obj in bset.objects_low:
+				colors = obj.data.color_attributes
+				previous_colors[obj.data] = colors.active_color_name, colors.default_color_name
 
 	# UDIM Tiles used by the original materials of each set
 	tiles = [utilities_uv.get_UDIM_tiles(bset.get_sources()) for bset in sets]
@@ -291,7 +352,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 		warnings.append("This mode doesn't support UDIM Tiles, only the first one is baked")
 		tiles = [set()] * len(sets)
 
-	if not bpy.context.scene.render.bake.use_clear:
+	if not bpy.context.scene.render.bake.use_clear and not to_colors:
 		for name, image_tiles in zip(names, tiles):
 			# Only the pixels of the first tile can be accessed from Python, and tiled images can't be copied
 			if name in bpy.data.images and (image_tiles or bpy.data.images[name].source == 'TILED'):
@@ -350,7 +411,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 
 		for s, bset in enumerate(sets):
 			# Setup the image to bake on. In Single mode, bake every set into the same texture
-			if s == 0 or not is_single:
+			if not to_colors and (s == 0 or not is_single):
 				target = setup_image(warnings, mode, names[s], size, sampling_scale, tiles[s])
 				images.append(target)
 				if target.previous and materials.replace_image(target.previous, target.copy):
@@ -361,27 +422,44 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 				setup_object(obj)
 
 			# Low poly requires any material to bake into image
-			for obj in bset.objects_low:
-				materials.fill_slots(obj)
-				materials.set_bake_image(obj, target.image)
+			if not to_colors:
+				for obj in bset.objects_low:
+					materials.fill_slots(obj)
+					materials.set_bake_image(obj, target.image)
 
 			print("Bake", bset.name)
 
 			# Bake each low poly object in this set
 			for i, obj_low in enumerate(bset.objects_low):
 				obj_cage = bset.objects_cage[i] if bset.objects_cage else None
+				if to_colors:
+					# The active attribute may be a temporary one now
+					mesh = obj_low.data
+					active_name, default_name = previous_colors[mesh]
+					target = BakeColors(mesh, ub.get_color_target(mesh, active_name))
 
 				select_objects(obj_low, bset.objects_high)
 				cycles_bake(bake_mode, tt_settings().padding, sampling_scale, len(bset.objects_high) > 0, obj_cage)
+				if to_colors:
+					target.collect(mode)
 
 				# Bake Floaters separate bake
 				if bset.objects_float:
 					select_objects(obj_low, bset.objects_float)
 					cycles_bake(bake_mode, 0, sampling_scale, True, obj_cage)
+					if to_colors:
+						target.collect(mode)
+
+				if to_colors:
+					name = target.finish(mode, tt_settings().bake_channel)
+					previous_colors[mesh] = name, default_name if default_name in mesh.color_attributes else name
+
+			if to_colors:
+				continue
 
 			# Operations to be made only after the bake is -or the bakes are- finished
 			if not is_single or s == len(sets)-1:
-				if target.kept_pixels is not None and mode.type in {'COMBINED', 'DIFFUSE', 'TRANSMISSION'}:
+				if target.kept_pixels is not None and mode.type in material_alpha_types:
 					ub.fill_alpha(target.image)
 				if mode.invert:
 					ub.invert_image(target.image)
@@ -400,10 +478,9 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 			obj.hide_render = state
 		for mesh, (active_name, default_name) in previous_colors.items():
 			utilities_color.remove_color_layer(mesh, utilities_color.temp_color_layer_name)
-			if active_name:
-				mesh.color_attributes.active_color_name = active_name
-			if default_name:
-				mesh.color_attributes.default_color_name = default_name
+			utilities_color.remove_color_layer(mesh, utilities_color.bake_color_layer_name)
+			mesh.color_attributes.active_color_name = active_name
+			mesh.color_attributes.default_color_name = default_name
 		materials.restore()
 		for target in images:
 			target.finish()
@@ -438,10 +515,14 @@ def select_objects(active, objects):
 	bpy.context.view_layer.objects.active = active
 
 
-def setup_image(warnings, mode, name, size, sampling_scale, tiles):
-	color = background = mode.color
+def get_background(mode):
 	if prefs().bool_bake_back_color == 'CUSTOM' and not mode.composite:
-		color = background = tuple(tt_settings().bake_back_color)
+		return tuple(tt_settings().bake_back_color)
+	return mode.color
+
+
+def setup_image(warnings, mode, name, size, sampling_scale, tiles):
+	color = background = get_background(mode)
 	if mode.invert:
 		# The background is going to be inverted too with the finished image
 		color = (*(1 - channel for channel in color[:3]), color[3])
