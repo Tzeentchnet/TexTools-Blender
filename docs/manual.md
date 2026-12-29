@@ -361,12 +361,37 @@ A bake replaces the whole image. Turn off **Clear Image** in the Baking panel to
 
 The panel shows the name of the image that is going to change. To start with new images, turn on **Clear Image**, or close the image in the UV Editor.
 
-- To continue with an image from a file, open it in the UV Editor. Its name has to end in the [identifier of a bake mode](#bake-mode-identifiers), such as `crate_ao.png`. TexTools never bakes into other images.
+- To continue with an image from a file, open it in the UV Editor. Its name has to end in the [identifier of a bake mode](#bake-mode-identifiers), such as `crate_ao.png`, or in `packed`. TexTools never bakes into other images.
 - Without **Force: Single**, each set keeps the previous pixels of its own image.
 - The image keeps its size, depth, and color space, whatever the settings are.
 - The padding can cover the pixels of a neighboring island. Leave more space between the islands, or lower the **Padding**.
 - In Diffuse, the fully transparent parts of a material don't change the image. The same happens in Combined and Transmission if **Ignore Alpha** is turned off in the [preferences](#preferences).
 - UDIM images can't be kept.
+
+### Pack Several Maps Into One Image
+
+Game engines often read several masks from the channels of a single image. To make one:
+
+1. Turn on **Pack Channels** in the Baking panel. Each set now gets one image for all the modes, such as `crate_packed`.
+2. Choose a bake mode and its channel. **R**, **G**, **B**, and **A** store the brightness of the result in that channel. **RGB** stores the color. The other channels don't change.
+3. Click **Bake**, and repeat these steps for each map.
+
+These are common layouts:
+
+| For | R | G | B | A |
+| --- | --- | --- | --- | --- |
+| Unreal Engine, Godot, glTF | AO | Roughness | Metallic | |
+| Unity, HDRP mask map | Metallic | AO | Detail mask | Glossiness |
+| Unity, URP metallic map | Metallic | | | Glossiness |
+
+To store a mask together with a color, bake Base Color into **RGB** and the mask into **A**.
+
+- In a new image, the channels without a bake are black, and the alpha is white.
+- **Clear Image** only affects the channel that you bake. Turn it off to [keep the pixels of other objects](#keep-part-of-an-image) in the same channel.
+- The image keeps its size and depth for the sake of the other channels. To change them, delete the image from the list and bake all the maps again.
+- Masks are stored without any color space, so **CS** only appears for **RGB**. In the game engine, turn off sRGB for an image with masks in R, G, or B. If you open the file in Blender again, set its **Color Space** to **Non-Color** and its **Alpha** to **Channel Packed**.
+- With a map in **A**, save the image as `.png`, or as `.exr` if it has 32 bits. TexTools doesn't save it in formats that would lose the alpha or change the colors.
+- UDIM images can't be packed.
 
 ### Preview The Result
 
@@ -456,6 +481,8 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | "This mode needs an image" | Curvature can't be baked to vertex colors. Try Cavity, or choose **Image Textures** below the Bake button. |
 | "No UV map available" | Unwrap the low poly. |
 | "UDIM Tiles can't be kept" | Turn on **Clear Image**. The bake then replaces the whole image. |
+| "UDIM Tiles can't share an image" | Turn off **Pack Channels**. Each mode then gets its own image. |
+| "... has a map in the alpha" | The image isn't saved, because that format would spoil it. Use the extension in the message. If the image already has another file, choose **Image > Save As** in the UV Editor. |
 | The number of cage and low-poly objects doesn't match | Add the missing cage, or deselect the cages. |
 | Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. |
 | Parts of other objects appear in the bake | Lower **Cage Extrusion**, set a **Ray Distance**, or use **Explode**. |
@@ -684,8 +711,8 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | Preview Texture | `uv.textools_texture_preview` | [op_texture_preview.py](../operators/op_texture_preview.py) | Applies the UV editor background image as a temporary material override on the appropriate selected object. |
 | Preview Texture trash<br>*Texture Preview Cleanup* | `uv.textools_texture_preview_cleanup` | [op_texture_preview_cleanup.py](../operators/op_texture_preview_cleanup.py) | Removes and unlinks texture preview data from selected objects. The `bool_all` option applies cleanup to all objects in the blend file. |
 | Image list: open<br>*Open Texture* | `uv.textools_texture_open` | [op_texture_open.py](../operators/op_texture_open.py) | Opens the file of the named image in the operating system. For a UDIM image, it opens the first tile. |
-| Image list: save<br>*Save Texture* | `uv.textools_texture_save` | [op_texture_save.py](../operators/op_texture_save.py) | Opens a file browser and saves the named image to the chosen path. The format follows the file extension (PNG, TGA, JPEG, TIFF, or OpenEXR), and the image stays linked to the saved file. UDIM images get one file for each tile: the `<UDIM>` marker is added to the name if it's missing. |
-| Image list: name<br>*Select Texture* | `uv.textools_texture_select` | [op_texture_select.py](../operators/op_texture_select.py) | Selects a named image, tries to infer the matching bake mode from the image name, and assigns the image to UV editor views. |
+| Image list: save<br>*Save Texture* | `uv.textools_texture_save` | [op_texture_save.py](../operators/op_texture_save.py) | Opens a file browser and saves the named image to the chosen path. The format follows the file extension (PNG, TGA, JPEG, TIFF, or OpenEXR), and the image stays linked to the saved file. Packed images with a map in the alpha aren't saved in formats that can't hold it. UDIM images get one file for each tile: the `<UDIM>` marker is added to the name if it's missing. |
+| Image list: name<br>*Select Texture* | `uv.textools_texture_select` | [op_texture_select.py](../operators/op_texture_select.py) | Selects a named image, tries to infer the matching bake mode from the image name (except for packed images), and assigns the image to UV editor views. |
 | Image list: X<br>*Remove Texture* | `uv.textools_texture_remove` | [op_texture_remove.py](../operators/op_texture_remove.py) | Removes the named Blender image datablock and unlinks it from users. |
 
 **Related Blender tools**
@@ -706,11 +733,12 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 
 - Partial: Bake extends `bpy.ops.object.bake` with bake sets, generated target images, single-channel material bakes, Color ID and vertex-color sources, UDIM handling, and post-processing of the baked images.
 - Same: The Cage option, Clear Image, and the choice between an image and the active color attribute are `use_cage`, `use_clear`, and `target` in `scene.render.bake`, and Auto Save uses `Image.save()`. TexTools always bakes into a separate image when Clear Image is off, and merges it with the previous one at the end, so that anti-aliasing, Glossiness, and Curvature only change the new pixels. Vertex colors are baked into a temporary attribute, because Blender always replaces all four channels. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
+- None: Blender can't bake into a single channel. Pack Channels bakes into a separate image too, and then adds the channel to the packed one, which uses the Channel Packed alpha mode of Blender.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers
 
-The active mode is stored in `scene.TT_bake_mode` as the identifier plus `.bip`, for example `normal_tangent.bip`. The identifier is also the last part of the image names.
+The active mode is stored in `scene.TT_bake_mode` as the identifier plus `.bip`, for example `normal_tangent.bip`. The identifier is also the last part of the image names, except for packed images, which end in `packed`.
 
 - Normal and surface detail: `normal_tangent_bevel`, `normal_object_bevel`, `normal_object`, `normal_tangent`, `curvature`, `bevel_mask`, `wireframe`, `thickness`, `cavity`.
 - Selection and ID sources: `selection`, `dust`, `id_element`, `id_material`, `color_attribute`, `position`, `paint_base`.

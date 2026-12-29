@@ -54,6 +54,33 @@ class BakeCase(TestCase):
 		i = (int(v * h) * w + int(u * w)) * 4
 		return image.pixels[i:i + 4]
 
+	def half(self, name, side, material=None, end=0.5):
+		"""A quad on the left (0) or the right (1) half of the image"""
+		left, right = (0, end) if side == 0 else (0.5, 1)
+		obj = new_mesh_object(
+			name, [(left, 0, 0), (right, 0, 0), (right, 1, 0), (left, 1, 0)], [(0, 1, 2, 3)],
+			[(left, 0), (right, 0), (right, 1), (left, 1)])
+		if material:
+			obj.data.materials.append(material)
+		return obj
+
+	def pixels(self, image):
+		return sub('utilities.utilities_bake').get_pixels(image).copy()
+
+	def noise(self, name="thing_packed", size=None, color_space='Non-Color', **kwargs):
+		"""An image with different values in every pixel and channel"""
+		import numpy as np
+		size = size or (self.SIZE, self.SIZE)
+		image = bpy.data.images.new(name, *size, alpha=True, **kwargs)
+		image.alpha_mode = 'CHANNEL_PACKED'
+		image.colorspace_settings.name = color_space
+		image.pixels.foreach_set(np.random.default_rng(7).random(size[0] * size[1] * 4, dtype=np.float32))
+		return image
+
+	def set_uvs(self, obj, side):
+		for i, (u, v) in enumerate(((0, 0), (0.5, 0), (0.5, 1), (0, 1))):
+			obj.data.uv_layers[0].data[i].uv = u + side / 2, v
+
 
 class BakeChannels(BakeCase):
 	def test_value_channels(self):
@@ -614,10 +641,31 @@ class BakeResults(BakeCase):
 				self.assertIn('use_clear', names)
 				self.assertEqual([names.count("Into other_metallic"), names.count("other_metallic")], [expected, expected])
 
-		# The options of the images make no difference for vertex colors
-		image_options = {'bake_sampling', 'bake_color_space', 'use_clear', 'bake_autosave'}
-		self.assertTrue(image_options < set(names))
+		# Several modes in one image
+		self.assertIn('bake_pack', names)
 		self.assertNotIn('bake_channel', names)
+		image.name = "other_packed"
+		bpy.data.images.new("thing_packed", 4, 4)
+		tt().bake_pack = True
+		for channel, force, clear, target in (
+				('RGB', 'None', True, "thing_packed"), ('G', 'None', True, "thing_packed"), ('A', 'Single', False, "other_packed")):
+			with self.subTest(channel=channel, force=force, clear=clear):
+				tt().bake_channel = channel
+				tt().bake_force = force
+				bpy.context.scene.render.bake.use_clear = clear
+				try:
+					packed_names = draw()
+				finally:
+					bpy.context.scene.render.bake.use_clear = True
+				self.assertTrue({'bake_pack', 'bake_channel', 'bake_sampling', 'use_clear', 'bake_autosave'} <= set(packed_names))
+				# The values of a single channel don't depend on the color space
+				self.assertEqual(['bake_color_space' in packed_names, "CS:" in packed_names], [channel == 'RGB'] * 2)
+				self.assertEqual([name for name in packed_names if name.startswith("Into")], ["Into " + target])
+				self.assertEqual([packed_names.count(name) for name in ("thing_packed", "other_packed")], [1, int(target == "other_packed")])
+
+		# The options of the images make no difference for vertex colors
+		image_options = {'bake_sampling', 'bake_color_space', 'use_clear', 'bake_autosave', 'bake_pack'}
+		self.assertTrue(image_options < set(names))
 		second = full_plane("two_low")
 		second.data.color_attributes.new("masks", 'BYTE_COLOR', 'CORNER')
 		activate(low, high, second, mode='OBJECT')
@@ -766,23 +814,6 @@ class BakeKeep(BakeCase):
 		bpy.context.scene.render.bake.use_clear = False
 		self.addCleanup(setattr, bpy.context.scene.render.bake, 'use_clear', True)
 
-	def half(self, name, side, material=None, end=0.5):
-		"""A quad on the left (0) or the right (1) half of the image"""
-		left, right = (0, end) if side == 0 else (0.5, 1)
-		obj = new_mesh_object(
-			name, [(left, 0, 0), (right, 0, 0), (right, 1, 0), (left, 1, 0)], [(0, 1, 2, 3)],
-			[(left, 0), (right, 0), (right, 1), (left, 1)])
-		if material:
-			obj.data.materials.append(material)
-		return obj
-
-	def pixels(self, image):
-		return sub('utilities.utilities_bake').get_pixels(image).copy()
-
-	def set_uvs(self, obj, side):
-		for i, (u, v) in enumerate(((0, 0), (0.5, 0), (0.5, 1), (0, 1))):
-			obj.data.uv_layers[0].data[i].uv = u + side / 2, v
-
 	def test_other_pixels_are_kept(self):
 		"""Each half has to be the same as in a bake of its own, also in modes that process the whole image."""
 		half = self.SIZE // 2
@@ -926,7 +957,7 @@ class BakeKeep(BakeCase):
 				(None, (), "two_ao"), ("wood.jpg", (), "two_ao"), ("ao", (), "two_ao"), ("one_ao", (), "one_ao"),
 				("one_ao.png", (), "one_ao.png"), ("one.001_ao.png.001", (), "one.001_ao.png.001"),
 				("one_metallic.png", (), "one_ao"), ("one_metallic", ("one_ao.png",), "one_ao.png"),
-				("one_metallic", ("one_ao_metallic",), "one_ao"), ("x_clearcoat_roughness", (), "x_ao")):
+				("one_metallic", ("one_ao_metallic",), "one_ao"), ("x_clearcoat_roughness", (), "x_ao"), ("one_packed", (), "one_ao")):
 			with self.subTest(shown=shown, others=others):
 				for image in list(bpy.data.images):
 					bpy.data.images.remove(image)
@@ -982,6 +1013,79 @@ class BakeKeep(BakeCase):
 				for i, position in enumerate(((0.75, 0.75), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75))):
 					self.assertClose(self.pixel(image, *position), (1 - i / 4, i / 4, 0, 1), 0.01)
 
+	def test_saved_32_bit_color(self):
+		"""Since Blender 5.2 the values of a 32 bit image change when it's loaded from its file, from sRGB to linear."""
+		import tempfile
+		load = bpy.data.images.load
+		prefs().bake_32bit_float = '32'
+		self.addCleanup(setattr, prefs(), 'bake_32bit_float', '8')
+		for pack in (False, True):
+			for clear in (False, True):
+				for state in ('new', 'saved', 'loaded', 'painted', 'packed', 'packed and loaded', 'packed after saving'):
+					if state == 'packed and loaded' and bpy.app.version < (5, 2):
+						continue  # Blender itself makes the image darker
+					with self.subTest(pack=pack, clear=clear, state=state), tempfile.TemporaryDirectory() as root:
+						self.setUp()
+						tt().bake_pack = pack
+						name, path = "thing_packed" if pack else "thing_base_color", os.path.join(root, "chosen.exr")
+						obj = full_plane("thing", material=new_material("m", Base_Color=(0.5, 0.5, 0.5, 1)))
+
+						def bake():
+							activate(obj, mode='OBJECT')
+							bpy.context.scene.TT_bake_mode = 'base_color.bip'
+							tt().bake_color_space = 'sRGB'
+							sub('settings').sets = sub('utilities.utilities_bake').get_bake_sets()
+							self.run_op('uv.textools_bake')
+							return self.image(name)
+						image = bake()
+						if state in {'saved', 'loaded', 'painted', 'packed after saving'}:
+							self.run_op('uv.textools_texture_save', name=name, filepath=path)
+						if 'packed' in state:
+							image.pack()
+						if 'loaded' in state:
+							image.reload()
+						if state == 'packed after saving':
+							# The external file isn't the same image any more
+							other = self.noise("other", float_buffer=True)
+							other.file_format, other.filepath_raw = 'OPEN_EXR', path
+							other.save()
+							bpy.data.images.remove(other)
+						if state == 'painted':
+							image.pixels[0] = image.pixels[0]
+						self.assertEqual(image.is_dirty, state in {'new', 'painted'})
+
+						bpy.context.scene.render.bake.use_clear = clear
+						self.set_uvs(obj, 0)
+						image = bake()
+						self.assertClose(self.pixel(image, 0.75)[0], 0 if clear else self.pixel(image, 0.25)[0], 1e-4)
+						path = os.path.join(root, "result.exr")
+						self.run_op('uv.textools_texture_save', name=name, filepath=path)
+						saved = load(path)
+						saved.colorspace_settings.name = 'Non-Color'
+						for u, expected in ((0.25, 0.7354), (0.75, 0 if clear else 0.7354)):
+							self.assertClose(self.pixel(saved, u), (expected, expected, expected, 1), 1e-3)
+
+	def test_deleted_file(self):
+		"""The image is still in the memory."""
+		import tempfile
+		for depth, extension in (('8', 'png'), ('32', 'exr')):
+			with self.subTest(depth=depth), tempfile.TemporaryDirectory() as root:
+				self.setUp()
+				prefs().bake_32bit_float = depth
+				try:
+					obj = full_plane("thing", material=new_material("m", Base_Color=(0, 1, 0, 1)))
+					image = self.bake('base_color', obj)
+					path = os.path.join(root, "chosen." + extension)
+					self.run_op('uv.textools_texture_save', name=image.name, filepath=path)
+					os.remove(path)
+					principled(obj.data.materials[0]).inputs['Base Color'].default_value = (1, 0, 0, 1)
+					self.set_uvs(obj, 0)
+					image = self.bake('base_color', obj)
+				finally:
+					prefs().bake_32bit_float = '8'
+				self.assertClose(self.pixel(image, 0.25), (1, 0, 0, 1), 0.003)
+				self.assertClose(self.pixel(image, 0.75), (0, 1, 0, 1), 0.003)
+
 	def test_failure(self):
 		obj = full_plane("thing", material=new_material("m", Base_Color=(0, 1, 0, 1)))
 		self.bake('base_color', obj)
@@ -1018,6 +1122,420 @@ class BakeKeep(BakeCase):
 					self.bake('base_color', obj)
 				self.assertClose(self.pixel(bpy.data.images["thing_base_color"]), (0, 1, 0, 1), 0.02)
 				self.assertEqual([m.name for m in bpy.data.materials], ["m"])
+
+
+class BakePack(BakeCase):
+	"""Several maps in the channels of a single image."""
+
+	def setUp(self):
+		super().setUp()
+		tt().padding = 0
+		tt().bake_pack = True
+		self.addCleanup(setattr, bpy.context.scene.render.bake, 'use_clear', True)
+		op_bake = sub('operators.op_bake')
+		original = op_bake.bake
+		self.warnings = []
+
+		def bake(**kwargs):
+			self.warnings = kwargs['warnings']
+			original(**kwargs)
+		op_bake.bake = bake
+		self.addCleanup(setattr, op_bake, 'bake', original)
+
+	def pack(self, channel, mode, *objects, name="thing_packed", clear=True, color_space='Non-Color'):
+		tt().bake_channel = channel
+		bpy.context.scene.render.bake.use_clear = clear
+		activate(*objects, mode='OBJECT')
+		bpy.context.scene.TT_bake_mode = mode + '.bip'
+		tt().bake_color_space = color_space
+		sub('settings').sets = sub('utilities.utilities_bake').get_bake_sets()
+		self.run_op('uv.textools_bake')
+		image = self.image(name)
+		with uv_editor() as space:
+			self.assertEqual(space.image, image)
+		return image
+
+	def separate(self, mode, *objects, **kwargs):
+		"""The same bake in an image of its own"""
+		tt().bake_pack = False
+		bpy.context.scene.render.bake.use_clear = True
+		try:
+			image = self.bake(mode, *objects, **kwargs)
+		finally:
+			tt().bake_pack = True
+		pixels = self.pixels(image)
+		bpy.data.images.remove(image)
+		return pixels
+
+	def test_channels(self):
+		"""The other channels keep their exact values."""
+		for depth in ('8', '32'):
+			for clear in (True, False):
+				for sampling in ('1', '2'):
+					for i, channel in enumerate('RGBA'):
+						with self.subTest(depth=depth, clear=clear, sampling=sampling, channel=channel):
+							self.setUp()
+							prefs().bake_32bit_float = depth
+							tt().bake_sampling = sampling
+							try:
+								before = self.pixels(self.noise(float_buffer=depth == '32'))
+								image = self.pack(channel, 'metallic', full_plane("thing", material=new_material("m", Metallic=0.75)), clear=clear)
+							finally:
+								prefs().bake_32bit_float = '8'
+							after = self.pixels(image)
+							self.assertEqual((image.is_float, image.alpha_mode, len(bpy.data.images)), (depth == '32', 'CHANNEL_PACKED', 1))
+							self.assertLess(abs(after[..., i] - 0.75).max(), 0.003)
+							others = [other for other in range(4) if other != i]
+							self.assertTrue((after[..., others] == before[..., others]).all())
+							self.assertEqual(self.warnings, [])
+
+	def test_same_as_separate_images(self):
+		"""Each channel is the same as an image of its own, whatever the mode and the options are."""
+		material = new_material("m", Roughness=0.3, Metallic=0.6)
+		for sampling, background in (('1', None), ('2', None), ('2', (0.2, 0.4, 0.9, 1))):
+			with self.subTest(sampling=sampling, background=background):
+				for image in list(bpy.data.images):
+					bpy.data.images.remove(image)
+				prefs().bool_bake_back_color = 'CUSTOM' if background else 'DEFAULT'
+				if background:
+					tt().bake_back_color = background
+				tt().bake_sampling = sampling
+				tt().bake_cage_extrusion = 1
+				tt().padding = 1
+				low = self.half("thing_low", 0, end=0.6)
+				high = new_mesh_object(
+					"thing_high", [(0, 0, 0), (0.3, 0, 0.3), (0.6, 0, 0), (0, 1, 0), (0.3, 1, 0.3), (0.6, 1, 0)],
+					[(0, 1, 4, 3), (1, 2, 5, 4)], [(0, 0)] * 8)
+				high.data.materials.append(material)
+				try:
+					expected, maps = {}, (('R', 'curvature'), ('G', 'glossiness'), ('B', 'metallic'), ('A', 'position'))
+					for channel, mode in maps:
+						expected[channel] = self.separate(mode, low, high)
+					for channel, mode in maps:
+						image = self.pack(channel, mode, low, high)
+				finally:
+					prefs().bool_bake_back_color = 'DEFAULT'
+				result = self.pixels(image)
+				for i, (channel, mode) in enumerate(maps):
+					brightness = expected[channel][..., :3] @ (0.2126, 0.7152, 0.0722)
+					self.assertGreater(brightness.max(), brightness.min(), mode)
+					self.assertLess(abs(result[..., i] - brightness).max(), 0.005, mode)
+				bpy.data.objects.remove(low)
+				bpy.data.objects.remove(high)
+
+	def test_new_image(self):
+		"""Channels without a bake are black, and the alpha is opaque. Only a color needs a color space."""
+		for channel, depth, color_space, expected in (
+				('R', '8', 'Non-Color', (0.5, 0, 0, 1)), ('A', '32', 'Non-Color', (0, 0, 0, 0.5)), ('RGB', '8', 'sRGB', (0.735, 0.735, 0.735, 1))):
+			with self.subTest(channel=channel):
+				self.setUp()
+				prefs().bake_32bit_float = depth
+				try:
+					image = self.pack(channel, 'metallic', full_plane("thing", material=new_material("m", Metallic=0.5)), color_space='sRGB')
+				finally:
+					prefs().bake_32bit_float = '8'
+				self.assertClose(self.pixel(image), expected, 0.005)
+				self.assertEqual(
+					(image.alpha_mode, image.is_float, image.colorspace_settings.name), ('CHANNEL_PACKED', depth == '32', color_space))
+				self.assertEqual((tt().bake_color_space, self.warnings), ('sRGB', []))
+
+	def test_brightness_of_a_color(self):
+		image = self.pack('B', 'base_color', full_plane("thing", material=new_material("m", Base_Color=(0, 1, 0, 1))))
+		self.assertClose(self.pixel(image), (0, 0, 0.7152, 1), 0.003)
+
+	def test_clear(self):
+		"""It only decides what happens in the same channel."""
+		half = self.SIZE // 2
+		for channel, index in (('RGB', [0, 1, 2]), ('G', [1]), ('A', [3])):
+			for clear in (True, False):
+				with self.subTest(channel=channel, clear=clear):
+					self.setUp()
+					tt().bake_sampling = '2'
+					before = self.pixels(self.noise())
+					obj = self.half("thing", 0, new_material("m", Metallic=0.4), end=0.5 + 0.5 / self.SIZE)
+					after = self.pixels(self.pack(channel, 'metallic', obj, clear=clear))
+					others = [other for other in range(4) if other not in index]
+					self.assertTrue((after[..., others] == before[..., others]).all())
+					self.assertLess(abs(after[:, :half, index] - 0.4).max(), 0.005)
+					# The bake covers half of the next pixel
+					rest = before if clear is False else before * 0
+					self.assertLess(abs(after[:, half, index] - (0.2 + rest[:, half, index] / 2)).max(), 0.005)
+					self.assertTrue((after[:, half + 1:, index] == rest[:, half + 1:, index]).all())
+
+	def test_clear_with_glossiness_and_curvature(self):
+		"""The background is a part of the mix with the previous channel in one of them only."""
+		tt().bake_sampling = '2'
+		tt().bake_cage_extrusion = 0.2
+		edge = 0.5 + 0.5 / self.SIZE
+		for mode in ('glossiness', 'curvature'):
+			with self.subTest(mode=mode):
+				image = self.noise()
+				image.pixels = [0.1, 1, 0.3, 0.4] * self.SIZE ** 2
+				low = self.half("thing_low", 0, end=edge)
+				high = full_plane("thing_high", z=0.1, material=new_material("m", Roughness=0.8))
+				image = self.pack('G', mode, low, high, clear=False)
+				value = self.pixel(image, 0.25)[1]
+				self.assertClose(value, 0.2 if mode == 'glossiness' else 0.5, 0.1)
+				self.assertClose(self.pixel(image, 8.5 / 16), (0.1, (value + 1) / 2, 0.3, 0.4), 0.02)
+				self.assertClose(self.pixel(image, 0.75), (0.1, 1, 0.3, 0.4), 0.003)
+				for block in (low, high):
+					bpy.data.objects.remove(block)
+				bpy.data.images.remove(image)
+
+	def test_custom_background(self):
+		"""Its brightness is what has to be replaced where the bake covers a part of the pixel."""
+		tt().bake_sampling = '2'
+		prefs().bool_bake_back_color = 'CUSTOM'
+		tt().bake_back_color = 1, 0, 0, 1
+		try:
+			self.noise().pixels = [0.1, 1, 0.3, 0.4] * self.SIZE ** 2
+			obj = self.half("thing", 0, new_material("m", Metallic=0.2), end=0.5 + 0.5 / self.SIZE)
+			image = self.pack('G', 'metallic', obj, clear=False)
+			self.assertClose(self.pixel(image, 8.5 / 16), (0.1, 0.6, 0.3, 0.4), 0.005)
+			image = self.pack('G', 'metallic', obj)
+			self.assertClose(self.pixel(image, 8.5 / 16), (0.1, (0.2 + 0.2126) / 2, 0.3, 0.4), 0.005)
+			self.assertClose(self.pixel(image, 0.75), (0.1, 0.2126, 0.3, 0.4), 0.005)
+		finally:
+			prefs().bool_bake_back_color = 'DEFAULT'
+
+	def test_transparent_materials(self):
+		"""In some modes the alpha of the bake is the one of the material, and it isn't the one of the result."""
+		prefs().bool_alpha_ignore = False
+		try:
+			for mode in ('diffuse', 'combined', 'transmission'):
+				for clear in (True, False):
+					with self.subTest(mode=mode, clear=clear):
+						self.setUp()
+						obj = full_plane("thing", material=new_material("m", Base_Color=(0.2, 0.9, 0.1, 1), Alpha=0.5, Transmission_Weight=0.5))
+						expected = self.separate(mode, obj)[8, 8, :3]
+						self.noise().pixels = [0.1, 0.2, 0.3, 0.4] * self.SIZE ** 2
+						self.assertClose(self.pixel(self.pack('RGB', mode, obj, clear=clear)), (*expected, 0.4), 0.005)
+						self.assertClose(self.pixel(self.pack('A', mode, obj, clear=clear))[3], expected @ (0.2126, 0.7152, 0.0722), 0.005)
+		finally:
+			prefs().bool_alpha_ignore = True
+
+	def test_color_and_mask(self):
+		"""The color space of the color has no effect on the alpha, and the order doesn't matter."""
+		obj = full_plane("thing", material=new_material("m", Base_Color=(0.8, 0.5, 0.05, 1), Metallic=0.5))
+		expected = (*self.separate('base_color', obj, color_space='sRGB')[8, 8, :3], 0.5)
+		self.assertClose(expected[1], 0.735, 0.01)
+		for order in ('color first', 'mask first'):
+			with self.subTest(order):
+				for channel, mode, color_space in sorted(
+						(('RGB', 'base_color', 'sRGB'), ('A', 'metallic', 'Non-Color')), reverse=order == 'color first'):
+					for sampling in ('2', '1'):
+						tt().bake_sampling = sampling
+						image = self.pack(channel, mode, obj, color_space=color_space)
+						self.assertEqual(self.warnings, [])
+				self.assertEqual((image.colorspace_settings.name, tuple(image.size)), ('sRGB', (self.SIZE, self.SIZE)))
+				self.assertClose(self.pixel(image), expected, 0.003)
+				bpy.data.images.remove(image)
+
+	def test_format_is_kept(self):
+		"""The other channels decide the format of the image."""
+		obj = self.half("thing", 0, new_material("m", Metallic=0.5))
+		for channel, clear, image_format, warning in (
+				('R', True, {'size': (32, 8)}, "32 x 8, 8 bit, Non-Color"),
+				('A', False, {'float_buffer': True}, "16 x 16, 32 bit, Non-Color"),
+				('G', True, {'color_space': 'sRGB'}, "16 x 16, 8 bit, sRGB"),
+				('B', False, {'color_space': 'sRGB'}, "16 x 16, 8 bit, sRGB"),
+				('A', True, {'color_space': 'sRGB'}, None),
+				('A', False, {'color_space': 'sRGB'}, None),
+				('RGB', True, {'color_space': 'sRGB'}, None),
+				('RGB', True, {'size': (32, 8), 'color_space': 'sRGB'}, "32 x 8, 8 bit"),
+				('RGB', False, {'color_space': 'sRGB'}, "16 x 16, 8 bit, sRGB")):
+			with self.subTest(channel=channel, clear=clear, image_format=image_format):
+				image = self.noise(**image_format)
+				size, is_float, color_space = tuple(image.size), image.is_float, image.colorspace_settings.name
+				before = self.pixels(image)
+				image = self.pack(channel, 'metallic', obj, clear=clear)
+				self.assertEqual((tuple(image.size), image.is_float), (size, is_float))
+				self.assertEqual(image.colorspace_settings.name, 'Non-Color' if channel == 'RGB' and clear else color_space)
+				self.assertEqual(self.warnings, [f"'thing_packed' has other channels, so it keeps its format: {warning}"] if warning else [])
+				index = 'RGBA'.find(channel[0])
+				# Masks are never converted to the color space
+				self.assertClose(self.pixel(image, 0.25)[index], 0.735 if channel == 'RGB' and not clear else 0.5, 0.005)
+				others = [i for i, name in enumerate('RGBA') if name not in channel]
+				self.assertTrue((self.pixels(image)[..., others] == before[..., others]).all())
+				bpy.data.images.remove(image)
+
+	def test_saved_image(self):
+		"""The files have all the channels, also where the alpha is 0, and get the next ones."""
+		import tempfile
+		material = new_material("m")
+		obj = full_plane("thing", material=material)
+		values = {'A': 0, 'R': 0.8, 'G': 0.4, 'B': 0.2}
+		for depth, extension in (('8', 'png'), ('32', 'exr')):
+			with self.subTest(extension), tempfile.TemporaryDirectory() as root:
+				self.setUp()
+				material = new_material("m")
+				obj = full_plane("thing", material=material)
+				tt().bake_autosave = True
+				tt().bake_autosave_path = root
+				prefs().bake_32bit_float = depth
+				try:
+					for channel, value in values.items():
+						principled(material).inputs['Metallic'].default_value = value
+						image = self.pack(channel, 'metallic', obj)
+						self.assertEqual((self.warnings, image.source, image.is_dirty), ([], 'FILE', False))
+					# Changes that aren't in the file yet
+					tt().bake_autosave = False
+					principled(material).inputs['Metallic'].default_value = 1
+					image = self.pack('G', 'metallic', obj)
+					self.assertClose(self.pixel(image), (0.8, 1, 0.2, 0), 0.003)
+					principled(material).inputs['Metallic'].default_value = 0.6
+					image = self.pack('B', 'metallic', obj)
+				finally:
+					prefs().bake_32bit_float = '8'
+				self.assertClose(self.pixel(image), (0.8, 1, 0.6, 0), 0.003)
+				self.assertEqual(os.listdir(root), ["thing_packed." + extension])
+				saved = bpy.data.images.load(os.path.join(root, "thing_packed." + extension))
+				saved.colorspace_settings.name = 'Non-Color'
+				saved.alpha_mode = 'CHANNEL_PACKED'
+				self.assertClose(self.pixel(saved), (0.8, 0.4, 0.2, 0), 0.003)
+
+	def test_formats_without_independent_channels(self):
+		"""Without a check, Blender saves wrong colors there."""
+		import tempfile
+		obj = full_plane("thing", material=new_material("m", Metallic=0.5))
+		for depth, extension, channel, problem in (
+				('8', 'jpg', 'A', "save it as .png"), ('8', 'jpg', 'R', None), ('8', 'tga', 'A', None), ('32', 'png', 'A', "save it as .exr"),
+				('32', 'png', 'R', None), ('32', 'tif', 'A', None), ('32', 'exr', 'A', None)):
+			with self.subTest(depth=depth, extension=extension, channel=channel), tempfile.TemporaryDirectory() as root:
+				for image in list(bpy.data.images):
+					bpy.data.images.remove(image)
+				path = os.path.join(root, "chosen." + extension)
+				prefs().bake_32bit_float = depth
+				try:
+					image = self.pack('G', 'metallic', obj)
+					self.run_op('uv.textools_texture_save', name=image.name, filepath=path)
+					with open(path, 'rb') as file:
+						content = file.read()
+					# The file that is updated after each bake
+					tt().bake_autosave = True
+					image = self.pack(channel, 'metallic', obj)
+				finally:
+					prefs().bake_32bit_float = '8'
+					tt().bake_autosave = False
+				self.assertClose(self.pixel(image), [0.5 if name in (channel, 'G') else name == 'A' for name in 'RGBA'], 0.003)
+				with open(path, 'rb') as file:
+					self.assertEqual(file.read() == content, bool(problem))
+				self.assertEqual(self.warnings, [f"'thing_packed' has a map in the alpha, {problem}"] if problem else [])
+				if problem:
+					for other in ('jpg', 'tga', 'png') if depth == '32' else ('jpg',):
+						with self.assertRaisesRegex(RuntimeError, problem):
+							self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(root, "other." + other))
+					self.assertEqual(os.listdir(root), ["chosen." + extension])
+
+	def test_formats_of_other_images(self):
+		"""The alpha of a usual image is only its transparency."""
+		import tempfile
+		image = self.noise("texture", float_buffer=True)
+		image.alpha_mode = 'STRAIGHT'
+		with tempfile.TemporaryDirectory() as root:
+			for extension in ('jpg', 'png'):
+				self.run_op('uv.textools_texture_save', name="texture", filepath=os.path.join(root, "texture." + extension))
+			self.assertEqual(sorted(os.listdir(root)), ["texture.jpg", "texture.png"])
+
+	def test_single_goes_into_the_editor_image(self):
+		"""Objects can be added one by one to the image that is shown, in every mode."""
+		tt().bake_force = 'Single'
+		one = self.half("one", 0, new_material("a", Metallic=0.2, Roughness=0.4))
+		two = self.half("two", 1, new_material("b", Metallic=0.6, Roughness=0.8))
+		for obj in (one, two):
+			for channel, mode in (('R', 'metallic'), ('B', 'roughness')):
+				prefs().bool_clean_roughness = True
+				try:
+					image = self.pack(channel, mode, obj, name="one_packed", clear=False)
+				finally:
+					prefs().bool_clean_roughness = False
+		self.assertClose(self.pixel(image, 0.25), (0.2, 0, 0.4, 1), 0.003)
+		self.assertClose(self.pixel(image, 0.75), (0.6, 0, 0.8, 1), 0.003)
+		self.assertEqual(len(bpy.data.images), 1)
+		# Without packing, the same set is used for the image of the mode
+		tt().bake_pack = False
+		self.pack('R', 'metallic', two, name="one_metallic", clear=False)
+		tt().bake_pack = True
+		self.pack('R', 'metallic', two, name="one_packed", clear=False)
+		self.pack('R', 'metallic', two, name="two_packed", clear=True)
+
+	def test_several_sets(self):
+		objects = [full_plane(name, material=new_material(name, Metallic=value)) for name, value in (("one", 0.2), ("two", 0.6))]
+		self.pack('G', 'metallic', *objects, name="two_packed")
+		self.assertClose(self.pixel(self.image("one_packed")), (0, 0.2, 0, 1), 0.003)
+		self.assertClose(self.pixel(self.image("two_packed")), (0, 0.6, 0, 1), 0.003)
+		self.assertEqual(len(bpy.data.images), 2)
+
+	def test_used_image(self):
+		"""The materials can already read the channels that are baked again."""
+		material = new_material("m", Metallic=0.5)
+		tree = material.node_tree
+		node, split = tree.nodes.new('ShaderNodeTexImage'), tree.nodes.new('ShaderNodeSeparateColor')
+		node.image = self.noise()
+		node.image.pixels = [0.2, 0.4, 0.6, 0.8] * self.SIZE ** 2
+		tree.links.new(node.outputs[0], split.inputs[0])
+		tree.links.new(split.outputs[1], principled(material).inputs['Metallic'])
+		image = self.pack('R', 'metallic', full_plane("thing", material=material))
+		self.assertClose(self.pixel(image), (0.4, 0.4, 0.6, 0.8), 0.003)
+		self.assertEqual(node.image, image)
+		self.assertEqual([warning.split(":")[0] for warning in self.warnings], ["Possible Circular Dependency"])
+
+	def test_every_mode(self):
+		modes = sub('operators.op_bake').modes
+		for mode in modes:
+			with self.subTest(mode=mode):
+				self.setUp()
+				before = self.pixels(self.noise())
+				tt().bake_cage_extrusion = 0.2
+				low, high = full_plane("thing_low"), full_plane("thing_high", z=0.1, material=new_material("m"))
+				high.data.color_attributes.new("colors", 'BYTE_COLOR', 'CORNER')
+				after = self.pixels(self.pack('G', mode, low, high))
+				self.assertTrue((after[..., [0, 2, 3]] == before[..., [0, 2, 3]]).all())
+				self.assertFalse((after[..., 1] == before[..., 1]).all())
+
+	def test_turned_off(self):
+		"""The channel can still be the one of the last bake to vertex colors."""
+		tt().bake_pack = False
+		tt().bake_channel = 'R'
+		image = self.bake('base_color', full_plane("thing", material=new_material("m", Base_Color=(0, 1, 0, 1))))
+		self.assertClose(self.pixel(image), (0, 1, 0, 1), 0.003)
+		self.assertEqual((image.name, image.alpha_mode), ("thing_base_color", 'NONE'))
+
+	def test_udim(self):
+		"""Only the pixels of the first tile are available, so nothing has to change."""
+		material = new_material("m", Metallic=0.5)
+		tiled = bpy.data.images.new("tiles", 16, 16, tiled=True)
+		tiled.tiles.new(1002)
+		node = material.node_tree.nodes.new('ShaderNodeTexImage')
+		node.image = tiled
+		obj = full_plane("thing", material=material)
+		for clear in (True, False):
+			with self.subTest(clear=clear), self.assertRaisesRegex(RuntimeError, "turn off Pack Channels"):
+				self.pack('R', 'metallic', obj, clear=clear)
+		self.assertEqual([image.name for image in bpy.data.images], ["tiles"])
+		node.image = None
+		tiled.name = "thing_packed"
+		with self.assertRaisesRegex(RuntimeError, "turn off Pack Channels"):
+			self.pack('R', 'metallic', obj)
+		self.assertEqual((len(bpy.data.images), tiled.name, tiled.source), (1, "thing_packed", 'TILED'))
+
+	def test_failure(self):
+		before = self.pixels(self.noise())
+		op_bake = sub('operators.op_bake')
+		original = op_bake.cycles_bake
+
+		def fail(*args):
+			original(*args)
+			raise RuntimeError("Error: fake")
+		op_bake.cycles_bake = fail
+		try:
+			for name in ("thing", "other"):
+				with self.assertRaisesRegex(RuntimeError, "Baking failed"):
+					self.pack('R', 'metallic', full_plane(name, material=new_material(name)))
+		finally:
+			op_bake.cycles_bake = original
+		self.assertEqual([image.name for image in bpy.data.images], ["thing_packed"])
+		self.assertTrue((self.pixels(bpy.data.images["thing_packed"]) == before).all())
 
 
 class BakeToColors(BakeCase):

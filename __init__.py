@@ -599,6 +599,11 @@ class TexToolsSettings(PropertyGroup):
 		('2', '2x', 'Render 2x and downsample'), 
 		('4', '4x', 'Render 4x and downsample')], name = "AA", default = '1'
 	)
+	bake_pack : BoolProperty(
+		name="Pack Channels",
+		description="Bake into one image that several bake modes share, and choose the channel for each of them",
+		default=False
+	)
 	bake_channel : EnumProperty(items= 
 		[('RGB', 'RGB', 'Bake the color, and keep the alpha'), 
 		('R', 'R', 'Bake the brightness into the red channel, and keep the other channels'), 
@@ -1096,12 +1101,19 @@ class UI_PT_Panel_Bake(Panel):
 		col.separator()
 		col.prop(context.scene.render.bake, "target", text="")
 		if to_colors:
+			meshes = [obj.data for bset in settings.sets for obj in bset.objects_low]
+			target_names = [utilities_bake.get_color_target(mesh, mesh.color_attributes.active_color_name) for mesh in meshes]
+		else:
+			target_names = op_bake.get_image_names(settings.sets, bake_mode)
+			col.prop(tt_settings(), "bake_pack")
+		has_channel = to_colors or tt_settings().bake_pack
+		# A single channel stores the values as they are
+		has_color_space = not to_colors and (not has_channel or tt_settings().bake_channel == 'RGB')
+		if has_channel:
 			row = col.row(align=True)
 			row.prop(tt_settings(), "bake_channel", expand=True)
-			meshes = [obj.data for bset in settings.sets for obj in bset.objects_low]
-			names = dict.fromkeys(utilities_bake.get_color_target(mesh, mesh.color_attributes.active_color_name) for mesh in meshes)
-			if names:
-				col.label(text=f"Into {', '.join(names)}", icon='FORWARD')
+			if target_names:
+				col.label(text=f"Into {', '.join(dict.fromkeys(target_names))}", icon='FORWARD')
 
 		col.separator()
 		col_tr = col.column(align=True)
@@ -1110,6 +1122,7 @@ class UI_PT_Panel_Bake(Panel):
 
 		if not to_colors:
 			col.label(text="AA:")
+		if has_color_space:
 			col.label(text="CS:")
 		if preferences.bool_bake_back_color == 'CUSTOM':
 			col.label(text="BG:")
@@ -1120,7 +1133,8 @@ class UI_PT_Panel_Bake(Panel):
 		if not to_colors:
 			# anti aliasing
 			col.prop(tt_settings(), "bake_sampling", text="", icon_value =icon_get("bake_anti_alias"))
-			
+
+		if has_color_space:
 			# Color Space selector
 			col.prop(tt_settings(), "bake_color_space", text="", icon_value =icon_get("bake_color_space"))
 
@@ -1128,14 +1142,12 @@ class UI_PT_Panel_Bake(Panel):
 		if preferences.bool_bake_back_color == 'CUSTOM':
 			col.prop(tt_settings(), "bake_back_color", text="")
 
-		image_name = ""
 		if not to_colors:
 			# Keep the previous image
 			col = box.column(align=True)
 			col.prop(context.scene.render.bake, "use_clear", text="Clear Image")
-			if tt_settings().bake_force == "Single" and not context.scene.render.bake.use_clear and settings.sets:
-				image_name = op_bake.get_image_names(settings.sets, bake_mode)[0]
-				col.label(text=f"Into {image_name}", icon='FORWARD')
+			if tt_settings().bake_force == "Single" and not context.scene.render.bake.use_clear and target_names and not has_channel:
+				col.label(text=f"Into {target_names[0]}", icon='FORWARD')
 
 			# Automatic saving
 			col.prop(tt_settings(), "bake_autosave")
@@ -1152,8 +1164,9 @@ class UI_PT_Panel_Bake(Panel):
 			row.operator(op_texture_preview_cleanup.op.bl_idname, text = "", icon = 'TRASH')
 
 		images = utilities_bake.get_baked_images(settings.sets)
-		if image_name in bpy.data.images and bpy.data.images[image_name] not in images:
-			images.append(bpy.data.images[image_name])
+		if not to_colors:
+			targets = (bpy.data.images.get(name) for name in target_names)
+			images.extend(image for image in targets if image and image not in images)
 
 		if len(images) > 0:
 

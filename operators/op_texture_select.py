@@ -28,9 +28,8 @@ class op(bpy.types.Operator):
 def select_texture(self, context):
 	# Set bake mode
 	found_modes = []
-	for mode in op_bake.modes:
-		if mode in self.name:
-			found_modes.append(mode)
+	if op_bake.split_image_name(self.name)[1] != op_bake.packed_suffix:  # Several modes share this image
+		found_modes = [mode for mode in op_bake.modes if mode in self.name]
 	
 	mode = max(found_modes, key=len, default=None)
 

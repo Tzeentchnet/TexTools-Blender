@@ -246,9 +246,35 @@ def get_file_name(image):
 	return bpy.path.clean_name(image.name) + marker + ('.exr' if image.is_float else '.png')
 
 
+def check_format(image, file_format):
+	"""Not every file can hold four channels that don't depend on each other"""
+	has_alpha = file_format not in {'JPEG', 'HDR'}
+	# In the other formats, Blender divides the color of a 32 bit image by its alpha
+	is_exact = not image.is_float or file_format in {'TIFF', 'OPEN_EXR', 'OPEN_EXR_MULTILAYER'}
+	if image.alpha_mode == 'CHANNEL_PACKED' and not (has_alpha and is_exact) and (get_pixels(image)[..., 3] < 1).any():
+		raise RuntimeError(f"'{image.name}' has a map in the alpha, save it as {'.exr' if image.is_float else '.png'}")
+
+
+def load_values(image):
+	"""Make sure that a 32 bit image without unsaved changes holds linear values.
+	Since Blender 5.2 they are in the color space of the image, until it's loaded from its file."""
+	# This is enough to load it. The reload method would also replace an image packed in the Blender file with the external one.
+	image.colorspace_settings.name = image.colorspace_settings.name
+	tuple(image.size)  # Read the file now, and not when the image is needed, because it may be gone by then
+
+
+def write_image(image):
+	"""Update the file of the image"""
+	image.save()
+	if settings.bversion >= 5.2 and image.is_float:
+		# Do it now, because there is no way to know what the image holds once it has new changes
+		load_values(image)
+
+
 def save_image(image, filepath):
 	"""Save the image and link it to the file. The format depends on the extension."""
 	root, extension = os.path.splitext(filepath)
+	check_format(image, file_formats[extension.lower()])
 	if image.source == 'TILED' and '<UDIM>' not in os.path.basename(root):
 		# Each tile has its own file. If one of them has been chosen, the marker takes the place of its number.
 		number = next((f".{tile.number}" for tile in image.tiles if root.endswith(f".{tile.number}")), "")
@@ -258,7 +284,7 @@ def save_image(image, filepath):
 	image.file_format = file_formats[extension.lower()]
 	image.filepath_raw = filepath
 	try:
-		image.save()
+		write_image(image)
 	except RuntimeError:
 		image.file_format = pre_format
 		image.filepath_raw = pre_path
@@ -289,23 +315,19 @@ def fill_alpha(image):
 	set_pixels(image, pixels)
 
 
-def merge_pixels(image, kept_pixels, background=None):
-	"""Restore the pixels that haven't been baked, which are transparent, and mix those that have been baked in part"""
-	pixels = get_pixels(image)
-	# A pixel comes from up to 4 x 4 samples. Blender isn't exact when it reduces them, so round to a number of samples.
-	alpha = pixels[..., 3] = np.round(pixels[..., 3] * 16) / 16
+def merge_values(values, alpha, kept_values, background=None):
+	"""Restore the values of the pixels that haven't been baked, which are transparent, and mix those baked in part"""
 	partial = (alpha > 0) & (alpha < 1)
 	if partial.any():
 		factor = 1 - alpha[partial, np.newaxis]
-		colors = pixels[partial]
-		if background:
-			# These pixels are a mix with the background already, so substitute that part
-			colors[:, :3] -= factor * np.array(background[:3], dtype=np.float32)
+		mixed = values[partial]
+		if background is None:
+			mixed *= 1 - factor
 		else:
-			colors[:, :3] *= 1 - factor
-		pixels[partial] = colors + factor * kept_pixels[partial]
-	np.copyto(pixels, kept_pixels, where=(alpha == 0)[..., np.newaxis])
-	set_pixels(image, pixels)
+			# These pixels are a mix with the background already, so substitute that part
+			mixed -= factor * background
+		values[partial] = mixed + factor * kept_values[partial]
+	np.copyto(values, kept_values, where=(alpha == 0)[..., np.newaxis])
 
 
 def normal_to_curvature(image):

@@ -254,6 +254,12 @@ class Textures(TestCase):
 		self.assertEqual(bpy.context.scene.TT_bake_mode, 'metallic.bip')
 		with uv_editor() as space:
 			self.assertEqual(space.image.name, "thing_metallic")
+		# Several modes share this image, so none of the names in it counts
+		bpy.data.images.new("chaos_packed.png", 4, 4)
+		self.run_op('uv.textools_texture_select', name="chaos_packed.png")
+		self.assertEqual(bpy.context.scene.TT_bake_mode, 'metallic.bip')
+		with uv_editor() as space:
+			self.assertEqual(space.image.name, "chaos_packed.png")
 		self.run_op('uv.textools_texture_select', name="not a bake")
 		with uv_editor() as space:
 			self.assertEqual(space.image.name, "not a bake")

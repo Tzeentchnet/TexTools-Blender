@@ -68,6 +68,9 @@ material_free_modes = {'ao', 'normal_tangent', 'normal_object', 'curvature', 'en
 # Types of bake whose alpha is the one of the material. In the other ones, it tells which pixels or corners were baked.
 material_alpha_types = {'COMBINED', 'DIFFUSE', 'TRANSMISSION'}
 
+# Takes the place of the bake mode in the name of an image that several modes share
+packed_suffix = 'packed'
+
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_bake"
@@ -163,28 +166,29 @@ def get_mode(bake_mode):
 
 
 def split_image_name(name):
-	"""Name of the set and bake mode of a baked image. The name can end in the extension of its file, or a number."""
+	"""Name of the set and bake mode, or suffix, of a baked image. It can end in the extension of its file, or a number."""
 	stem = re.sub(r'(\.([A-Za-z0-9]+|<UDIM>))+$', '', name)
-	mode = max((mode for mode in modes if stem.endswith(f"_{mode}")), key=len, default=None)
+	mode = max((mode for mode in (*modes, packed_suffix) if stem.endswith(f"_{mode}")), key=len, default=None)
 	return (stem[:-len(mode)-1], mode) if mode else (name, None)
 
 
 def get_image_names(sets, bake_mode):
 	"""Names of the images to bake into, one for each set, or a single one"""
-	names = [f"{bset.name}_{bake_mode}" for bset in sets]
+	suffix = packed_suffix if tt_settings().bake_pack else bake_mode
+	names = [f"{bset.name}_{suffix}" for bset in sets]
 	if tt_settings().bake_force != 'Single' or not names:
 		return names
 
 	# Without clearing, other objects can be added to the images of the set that is shown in the UV Editor
 	image = None if bpy.context.scene.render.bake.use_clear else ub.get_editor_image()
 	if image:
-		set_name, image_mode = split_image_name(image.name)
-		if image_mode == bake_mode:
+		set_name, image_suffix = split_image_name(image.name)
+		if image_suffix == suffix:
 			return [image.name]
-		if image_mode:
-			name = f"{set_name}_{bake_mode}"
+		if image_suffix:
+			name = f"{set_name}_{suffix}"
 			others = (other.name for other in bpy.data.images if other.name.startswith(name))
-			return [next((other for other in others if split_image_name(other) == (set_name, bake_mode)), name)]
+			return [next((other for other in others if split_image_name(other) == (set_name, suffix)), name)]
 	return names[:1]
 
 
@@ -232,12 +236,45 @@ class BakeImage:
 		self.image = image
 		self.name = name
 		self.size = size
-		self.kept_pixels = None     # Pixels of the previous image, unless it has to be cleared
+		self.channel = None         # RGB or a single one, if the image is shared by several bake modes
+		self.color_space = None     # It can be different from the one needed for baking
+		self.previous_pixels = None # Only if some of them have to stay the same
+		self.is_kept = False        # Whether that includes the pixels that aren't baked now, in the same channels
 		self.background = None
 		self.previous = previous
 		self.copy = copy
 		self.keep_file = keep_file
 		self.is_finished = False
+
+
+	def merge(self, mode):
+		"""Add the finished bake to the pixels and the channels of the previous image that have to stay the same"""
+		pixels = ub.get_pixels(self.image)
+		# A pixel comes from up to 4 x 4 samples. Blender isn't exact when it reduces them, so round to a number of samples.
+		values, alpha = pixels[..., :3], np.round(pixels[..., 3] * 16) / 16
+		background = np.array(self.background[:3], dtype=np.float32)
+		channels = slice(0, 3)
+		if self.channel in {'R', 'G', 'B', 'A'}:
+			index = 'RGBA'.index(self.channel)
+			channels = slice(index, index + 1)
+			values = utilities_color.get_brightness(values)[..., np.newaxis]
+			background = utilities_color.get_brightness(background)
+
+		result = self.previous_pixels
+		if result is None:
+			result = np.zeros_like(pixels)
+			result[..., 3] = 1
+		if self.is_kept:
+			ub.merge_values(values, alpha, result[..., channels], None if mode.composite else background)
+		result[..., channels] = values
+		if not self.channel:
+			result[..., 3] = alpha + (1 - alpha) * result[..., 3]
+
+		if self.color_space and self.color_space != self.image.colorspace_settings.name:
+			# This resets the pixels and the size of the image
+			self.image.colorspace_settings.name = self.color_space
+			self.image.scale(*self.size)
+		ub.set_pixels(self.image, result)
 
 
 	def finish(self):
@@ -316,7 +353,7 @@ class BakeColors:
 		if channel == 'RGB':
 			colors[:, :3] = baked
 		else:
-			colors[:, 'RGBA'.index(channel)] = baked @ np.array(utilities_color.luminance, dtype=np.float32)
+			colors[:, 'RGBA'.index(channel)] = utilities_color.get_brightness(baked)
 		attributes[self.name].data.foreach_set('color', colors.ravel())
 		self.mesh.update()
 		return self.name
@@ -352,10 +389,13 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 		warnings.append("This mode doesn't support UDIM Tiles, only the first one is baked")
 		tiles = [set()] * len(sets)
 
-	if not bpy.context.scene.render.bake.use_clear and not to_colors:
-		for name, image_tiles in zip(names, tiles):
-			# Only the pixels of the first tile can be accessed from Python, and tiled images can't be copied
-			if name in bpy.data.images and (image_tiles or bpy.data.images[name].source == 'TILED'):
+	# Only the pixels of the first tile can be accessed from Python, and tiled images can't be copied
+	for name, image_tiles in zip(names, () if to_colors else tiles):
+		previous_image = bpy.data.images.get(name)
+		if image_tiles or previous_image and previous_image.source == 'TILED':
+			if tt_settings().bake_pack:
+				raise RuntimeError("UDIM Tiles can't share an image, turn off Pack Channels")
+			if previous_image and not bpy.context.scene.render.bake.use_clear:
 				raise RuntimeError(f"UDIM Tiles can't be kept, turn on Clear Image to replace '{name}'")
 
 	# If baking Material ID, make sure the color for each material is consistent between bakes
@@ -459,7 +499,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 
 			# Operations to be made only after the bake is -or the bakes are- finished
 			if not is_single or s == len(sets)-1:
-				if target.kept_pixels is not None and mode.type in material_alpha_types:
+				if target.is_kept and mode.type in material_alpha_types:
 					ub.fill_alpha(target.image)
 				if mode.invert:
 					ub.invert_image(target.image)
@@ -468,8 +508,8 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 						target.image.scale(*target.size, tile_index=i)
 				if mode.composite:
 					mode.composite(target.image)
-				if target.kept_pixels is not None:
-					ub.merge_pixels(target.image, target.kept_pixels, None if mode.composite else target.background)
+				if target.is_kept or target.channel:
+					target.merge(mode)
 				target.is_finished = True
 
 	finally:
@@ -494,7 +534,8 @@ def autosave_image(image, warnings):
 	"""Update the file of the image, or create one in the chosen folder if it has none"""
 	try:
 		if image.filepath:
-			image.save()
+			ub.check_format(image, image.file_format)
+			ub.write_image(image)
 			return
 		folder = tt_settings().bake_autosave_path or "//"
 		if folder.startswith("//") and not bpy.data.filepath:
@@ -528,41 +569,79 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 		color = (*(1 - channel for channel in color[:3]), color[3])
 	is_float_32 = prefs().bake_32bit_float == '32'
 
+	alternatives = {
+		'Non-Color': 'Utility - Linear - sRGB', 'sRGB': 'Utility - sRGB - Texture',
+		'Utility - Linear - sRGB': 'Non-Color', 'Utility - sRGB - Texture': 'sRGB'
+	}
+	data_spaces = 'Non-Color', alternatives['Non-Color']
+
+	channel = tt_settings().bake_channel if tt_settings().bake_pack else None
+	is_data = channel in {'R', 'G', 'B', 'A'}   # A single channel stores the values as they are
 	previous_image = bpy.data.images.get(name)
-	is_kept = bool(not bpy.context.scene.render.bake.use_clear and previous_image and 0 not in previous_image.size)
+	is_file = bool(
+		previous_image and previous_image.source == ('TILED' if tiles else 'FILE') and
+		os.path.isfile(previous_image.filepath_from_user()))
+	if previous_image and previous_image.source == 'FILE' and (channel or not bpy.context.scene.render.bake.use_clear):
+		is_internal = previous_image.packed_file is not None
+		# Blender 5.0 and 5.1 make an image darker if it was packed in the Blender file, and it's linear without loading it
+		if previous_image.is_float and not previous_image.is_dirty and (settings.bversion >= 5.2 if is_internal else is_file):
+			ub.load_values(previous_image)
+		is_file = is_file or is_internal
+	has_pixels = bool(previous_image and 0 not in previous_image.size)
+	is_kept = has_pixels and not bpy.context.scene.render.bake.use_clear
+	is_shared = has_pixels and bool(channel)
+	previous_space = None
 	if is_kept:
 		# The image is baked apart, and the alpha tells which pixels have to replace those of the previous one
 		color = (*color[:3], 0)
-		color_space = previous_image.colorspace_settings.name
+	if is_kept or is_shared:
 		previous_size = tuple(previous_image.size)
-		if (previous_size, previous_image.is_float, color_space) != (size, is_float_32, tt_settings().bake_color_space):
-			warnings.append("'{}' isn't cleared, so it keeps its format: {} x {}, {} bit, {}".format(
-				name, *previous_size, 32 if previous_image.is_float else 8, color_space))
+		if is_kept or is_data:
+			previous_space = previous_image.colorspace_settings.name
+		if is_data:
+			# The color space has no effect on the alpha
+			expected_spaces = data_spaces if channel != 'A' else {previous_space}
+		else:
+			expected_spaces = {tt_settings().bake_color_space, None}
+		if (previous_size, previous_image.is_float) != (size, is_float_32) or previous_space not in expected_spaces:
+			warnings.append("'{}' {}, so it keeps its format: {} x {}, {} bit{}".format(
+				name, "has other channels" if is_shared else "isn't cleared", *previous_size,
+				32 if previous_image.is_float else 8, f", {previous_space}" if previous_space else ""))
 		size, is_float_32 = previous_size, previous_image.is_float
 	width, height = (sampling_scale * length for length in size)
 
-	def set_color_space(image):
-		# This resets the pixels and the size of the image, so it has to be done before setting them
-		if is_kept:
-			image.alpha_mode = previous_image.alpha_mode
-			image.colorspace_settings.name = previous_image.colorspace_settings.name
-			return
-		image.alpha_mode = 'NONE'
-		alternatives = {
-			'Non-Color': 'Utility - Linear - sRGB', 'sRGB': 'Utility - sRGB - Texture',
-			'Utility - Linear - sRGB': 'Non-Color', 'Utility - sRGB - Texture': 'sRGB'
-		}
-		color_space = tt_settings().bake_color_space
-		for color_space in (color_space, alternatives[color_space]):
+	keep_file = is_file and previous_image.is_float == is_float_32
+	# The result is going to be mixed with the linear values of the file
+	is_linear = keep_file and is_float_32 and (is_kept or is_shared)
+
+	def choose_color_space(image, names):
+		for name in names:
 			try:
-				image.colorspace_settings.name = color_space
+				image.colorspace_settings.name = name
 			except TypeError:
 				continue
-			if color_space != tt_settings().bake_color_space:
-				warnings.append(f"Color Space '{tt_settings().bake_color_space}' is not available, using '{color_space}'")
+			return name
+
+	def set_color_space(image):
+		"""Returns the color space of the finished image, which can be different from the one needed for baking"""
+		# This resets the pixels and the size of the image, so it has to be done before setting them
+		if channel:
+			image.alpha_mode = 'CHANNEL_PACKED'
+		else:
+			image.alpha_mode = previous_image.alpha_mode if is_kept else 'NONE'
+		wanted = tt_settings().bake_color_space
+		if previous_space or is_data:
+			color_space = choose_color_space(image, (previous_space,) if previous_space else data_spaces)
+		else:
+			color_space = choose_color_space(image, (wanted, alternatives[wanted]))
+			if color_space and color_space != wanted:
+				warnings.append(f"Color Space '{wanted}' is not available, using '{color_space}'")
 				tt_settings().bake_color_space = color_space
-			return
-		warnings.append("No one of the known Color Space types is available")
+		if not color_space:
+			warnings.append("No one of the known Color Space types is available")
+		if is_data or is_linear:
+			choose_color_space(image, data_spaces)
+		return color_space
 
 	def set_image_as_background(image):
 		for area in bpy.context.screen.areas:
@@ -580,7 +659,7 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 		if tiles:
 			# Create a full size new tiled image
 			image = bpy.data.images.new(name, width=width, height=height, alpha=True, float_buffer=is_float_32, tiled=True)
-			set_color_space(image)
+			color_space = set_color_space(image)
 			image.tiles[0].generated_color = color
 			for tile in sorted(tiles - {image.tiles[0].number}):
 				with bpy.context.temp_override(edit_image=image):
@@ -589,27 +668,27 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 		else:
 			# Create a small new image
 			image = bpy.data.images.new(name, width=2, height=2, alpha=True, float_buffer=is_float_32)
-			set_color_space(image)
+			color_space = set_color_space(image)
 			apply_color(image)
-		return image
+		return image, color_space
 
 
-	keep_file = bool(
-		previous_image and previous_image.source == ('TILED' if tiles else 'FILE') and
-		previous_image.is_float == is_float_32 and os.path.isfile(previous_image.filepath_from_user()))
 	# Blender 5.0 and 5.1 load the file again when they start to bake, which would discard the changes made here
-	if keep_file and not tiles and not is_kept and settings.bversion >= 5.2:
+	if keep_file and not tiles and not is_kept and not channel and settings.bversion >= 5.2:
 		# Preserve the external linking of the existing image
 		image = previous_image
 		target = BakeImage(image, name, size, previous_image, previous_image.copy())
 		set_color_space(image)
 		apply_color(image)
 	else:
-		image = image_create()
+		image, color_space = image_create()
 		target = BakeImage(image, name, size, previous_image, keep_file=keep_file)
-		if is_kept:
-			target.kept_pixels = ub.get_pixels(previous_image)
-			target.background = background
+		target.channel = channel
+		target.color_space = color_space
+		target.is_kept = is_kept
+		target.background = background
+		if is_kept or is_shared:
+			target.previous_pixels = ub.get_pixels(previous_image)
 
 	set_image_as_background(image)
 	return target

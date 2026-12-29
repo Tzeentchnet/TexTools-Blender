@@ -13,6 +13,11 @@ luminance = 0.2126, 0.7152, 0.0722
 gamma = 2.2
 
 
+def get_brightness(colors):
+	"""Value to store when a color goes into a single channel"""
+	return colors[..., :3] @ np.array(luminance, dtype=np.float32)
+
+
 def get_color_layers(mesh):
 	if hasattr(mesh, "color_attributes"):
 		return mesh.color_attributes
