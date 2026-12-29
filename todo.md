@@ -11,17 +11,12 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Baking
 
-- [ ] **Save bakes automatically.** Add an option that writes each image to a folder when its bake finishes. A new bake also doesn't update a file that was saved earlier. [op_bake.py](operators/op_bake.py) already marks the place for this.
-- [ ] **Save UDIM images from the image list.** For now, they have to be saved from Blender's Image menu.
-- [ ] **Bake the plain Roughness value.** Roughness and Glossiness are affected by other inputs, such as the coat. Only Transm Rough gives the plain value, and its name doesn't suggest that. Upstream proposes a preference for this ([#232](https://github.com/franMarz/TexTools-Blender/issues/232)).
-- [ ] **Support all UDIM tiles in Curvature.** Only the first tile works now.
-- [ ] **Use the vertex colors in Material ID** when Color ID is in Vertex Colors mode. It always uses the material slots now ([#264](https://github.com/franMarz/TexTools-Blender/issues/264)).
-- [ ] **Add Coat Tint and Color Attribute modes** ([#238](https://github.com/franMarz/TexTools-Blender/issues/238)). At the same time, consider removing SSS Color, which gives the same result as Base Color.
-- [ ] **Show the cage in the 3D View**, so that Cage Extrusion and Ray Distance need less trial and error ([#247](https://github.com/franMarz/TexTools-Blender/issues/247)).
-- [ ] **Offer Blender's Cage option without a cage object** ([#140](https://github.com/franMarz/TexTools-Blender/issues/140)).
-- [ ] **Bake into an existing image without clearing it.** Upstream suggests offering this only with Force set to Single ([#221](https://github.com/franMarz/TexTools-Blender/issues/221)).
-- [ ] **Pack several bakes into one image**, such as AO, Roughness, and Metallic for game engines. A fork by Patituerto has a version of this.
-- [ ] **Bake to vertex colors**, with a choice of channel ([#185](https://github.com/franMarz/TexTools-Blender/issues/185)).
+- [ ] **Support all UDIM tiles in Curvature.** Only the first tile works now. Python can only read the pixels of the first tile, so the other ones need another way, such as a separate image for each tile.
+- [ ] **Consider removing SSS Color.** It gives the same result as Base Color.
+- [ ] **Show the cage in the 3D View**, so that Cage Extrusion and Ray Distance need less trial and error ([#247](https://github.com/franMarz/TexTools-Blender/issues/247)). Blender has no display for it.
+- [ ] **Bake into an existing image without clearing it.** Upstream suggests offering this only with Force set to Single ([#221](https://github.com/franMarz/TexTools-Blender/issues/221)). The bake operator already supports it with `use_clear`. Anti-aliasing, Glossiness, and Curvature change the whole image after the bake, so they need a solution.
+- [ ] **Pack several bakes into one image**, such as AO, Roughness, and Metallic for game engines. A fork by Patituerto has a version of this. Blender has nothing for it in its baking options.
+- [ ] **Bake to vertex colors**, with a choice of channel ([#185](https://github.com/franMarz/TexTools-Blender/issues/185)). Blender can already bake to the active color attribute with `target='VERTEX_COLORS'`. It has no choice of channel.
 
 ## Interface And Documentation
 

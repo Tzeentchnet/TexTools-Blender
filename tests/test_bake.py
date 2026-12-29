@@ -1,4 +1,5 @@
 import contextlib as _contextlib
+import types
 
 from harness import *
 
@@ -12,7 +13,7 @@ CHANNELS = {
 }
 COLOR_CHANNELS = {
 	'base_color': 'Base Color', 'emission': 'Emission Color', 'specular_tint': 'Specular Tint',
-	'sheen_tint': 'Sheen Tint', 'sss_color': 'Base Color',
+	'sheen_tint': 'Sheen Tint', 'sss_color': 'Base Color', 'clearcoat_tint': 'Coat Tint',
 }
 
 
@@ -144,6 +145,24 @@ class BakeChannels(BakeCase):
 		finally:
 			prefs().bool_clean_transmission = False
 
+	def test_roughness_clean(self):
+		"""Issue #232: the coat changes the roughness that Cycles bakes."""
+		for clean in (False, True):
+			for mode, expected in (('roughness', 0.5), ('glossiness', 0.5), ('roughness', 0.3), ('glossiness', 0.7)):
+				with self.subTest(clean=clean, mode=mode, expected=expected):
+					self.setUp()
+					roughness = expected if mode == 'roughness' else 1 - expected
+					material = new_material("m", Roughness=roughness, Coat_Weight=0.5)
+					prefs().bool_clean_roughness = clean
+					try:
+						value = self.pixel(self.bake(mode, full_plane(material=material)))
+					finally:
+						prefs().bool_clean_roughness = False
+					if clean:
+						self.assertClose(value, (*[expected] * 3, 1), 0.02)
+					else:
+						self.assertGreater(abs(value[0] - expected), 0.05)
+
 	def test_glossiness(self):
 		image = self.bake('glossiness', full_plane(material=new_material("m", Roughness=0.3)))
 		self.assertClose(self.pixel(image), (0.7, 0.7, 0.7, 1), 0.02)
@@ -156,7 +175,9 @@ class BakeChannels(BakeCase):
 				continue
 			with self.subTest(mode=mode):
 				self.setUp()
-				self.bake(mode, full_plane(material=new_material("m")))
+				obj = full_plane(material=new_material("m"))
+				obj.data.color_attributes.new('user', 'BYTE_COLOR', 'CORNER')
+				self.bake(mode, obj)
 
 
 class BakeResults(BakeCase):
@@ -188,6 +209,76 @@ class BakeResults(BakeCase):
 		self.assertNotEqual([round(c, 1) for c in left], [round(c, 1) for c in right])
 		self.assertFalse(obj.data.color_attributes)
 		self.assertEqual([m.name for m in obj.data.materials], ["a", "b"])
+
+	def test_id_material_from_vertex_colors(self):
+		"""Issue #264: in Vertex Colors mode, the Color ID isn't in the material slots."""
+		def two_faces(name, z=0):
+			obj = new_mesh_object(
+				name, [(0, 0, z), (0.5, 0, z), (1, 0, z), (0, 1, z), (0.5, 1, z), (1, 1, z)], [(0, 1, 4, 3), (1, 2, 5, 4)],
+				[(0, 0), (0.5, 0), (0.5, 1), (0, 1), (0.5, 0), (1, 0), (1, 1), (0.5, 1)])
+			obj.data.materials.append(new_material("m"))
+			return obj
+
+		red, green = (1, 0.2, 0, 1), (0, 0.6, 0.1, 1)
+		for assign_mode in ('VERTEXCOLORS', 'MATERIALS'):
+			for with_high in (False, True):
+				with self.subTest(assign_mode=assign_mode, with_high=with_high):
+					self.setUp()
+					tt().color_assign_mode = assign_mode
+					tt().bake_cage_extrusion = 0.2
+					objects = [two_faces("thing_low")]
+					if with_high:
+						objects.append(two_faces("thing_high", 0.1))
+					colors = objects[-1].data.color_attributes
+					layer = colors.new('TexTools_colorID', 'BYTE_COLOR', 'CORNER')
+					colors.new('other', 'BYTE_COLOR', 'CORNER')
+					colors.active_color_name = colors.default_color_name = 'other'
+					for i, corner in enumerate(layer.data):
+						corner.color = red if i < 4 else green
+					image = self.bake('id_material', *objects)
+					left, right = self.pixel(image, 0.25), self.pixel(image, 0.75)
+					if assign_mode == 'VERTEXCOLORS':
+						self.assertClose(left, red, 0.02)
+						self.assertClose(right, green, 0.02)
+					else:
+						self.assertClose(left, right, 0.001)
+					self.assertEqual([a.name for a in colors], ['TexTools_colorID', 'other'])
+					self.assertEqual((colors.active_color_name, colors.default_color_name), ('other', 'other'))
+					self.assertClose(colors['TexTools_colorID'].data[7].color, green, 0.01)
+
+	def test_id_material_without_vertex_colors(self):
+		"""Objects without a Color ID attribute still use their materials."""
+		tt().color_assign_mode = 'VERTEXCOLORS'
+		image = self.bake('id_material', full_plane(material=new_material("m")))
+		self.assertGreater(max(self.pixel(image)[:3]), 0.5)
+
+	def test_color_attribute(self):
+		"""Issue #238: the default attribute is the one that renders show, which may not be the active one."""
+		colors = {'first': (1, 0.2, 0, 1), 'second': (0, 0.6, 0.1, 1)}
+		for name in colors:
+			for domain, data_type in (('CORNER', 'BYTE_COLOR'), ('POINT', 'FLOAT_COLOR')):
+				for with_high in (False, True):
+					with self.subTest(name=name, domain=domain, with_high=with_high):
+						self.setUp()
+						tt().bake_cage_extrusion = 0.2
+						low = full_plane("thing_low")
+						source = full_plane("thing_high", z=0.1) if with_high else low
+						attributes = source.data.color_attributes
+						for attribute, color in colors.items():
+							for item in attributes.new(attribute, data_type, domain).data:
+								item.color = color
+						attributes.active_color_name = 'first'
+						attributes.default_color_name = name
+						image = self.bake('color_attribute', *dict.fromkeys((low, source)))
+						self.assertClose(self.pixel(image), colors[name], 0.02)
+						self.assertEqual((attributes.active_color_name, attributes.default_color_name), ('first', name))
+						self.assertFalse(bpy.data.materials)
+
+	def test_color_attribute_needed(self):
+		obj = full_plane(material=new_material("m"))
+		with self.assertRaisesRegex(RuntimeError, "poll"):
+			self.bake('color_attribute', obj)
+		self.assertEqual(sub('settings').bake_error, "Color attributes needed")
 
 	def test_id_element_and_selection(self):
 		obj = patches(origins=((0, 0), (0.5, 0)), size=0.5, scale=(1, 2))
@@ -266,6 +357,28 @@ class BakeResults(BakeCase):
 		image = self.bake('base_color', low, high, cage)
 		self.assertClose(self.pixel(image)[:3], (0, 1, 0), 0.02)
 		self.assertFalse(cage.hide_render)
+
+	def test_cage_without_object(self):
+		"""Issue #140: the cage of Blender also reaches the detail around the corners of a flat shaded low poly."""
+		bake_settings = bpy.context.scene.render.bake
+		for use_cage in (False, True):
+			with self.subTest(use_cage=use_cage):
+				self.setUp()
+				tt().bake_cage_extrusion = 0.3
+				# Two faces with a corner of 90 degrees, and a small face in front of the corner
+				low = new_mesh_object(
+					"thing_low", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (1, 0, -1), (1, 1, -1)], [(0, 1, 2, 3), (1, 4, 5, 2)],
+					[(0, 0), (0.5, 0), (0.5, 1), (0, 1), (0.5, 0), (1, 0), (1, 1), (0.5, 1)])
+				high = new_mesh_object(
+					"thing_high", [(1.02, 0, 0.12), (1.12, 0, 0.02), (1.12, 1, 0.02), (1.02, 1, 0.12)], [(0, 1, 2, 3)], [(0, 0)] * 4)
+				high.data.materials.append(new_material("m", Base_Color=(0, 1, 0, 1)))
+				bake_settings.use_cage = use_cage
+				try:
+					image = self.bake('base_color', low, high)
+				finally:
+					bake_settings.use_cage = False
+				found = any(self.pixel(image, (x + 0.5) / self.SIZE)[1] > 0.5 for x in range(self.SIZE))
+				self.assertEqual(found, use_cage)
 
 	def test_hidden_in_renders(self):
 		tt().bake_cage_extrusion = 0.2
@@ -367,6 +480,132 @@ class BakeResults(BakeCase):
 					self.assertClose(self.pixel(baked, 0.25)[:3], (1, 0, 0), 0.02)
 					self.assertClose(self.pixel(baked, 0.75)[:3], (0, 0, 0), 0.02)
 
+	def saved(self, path):
+		"""Color at the center of a file"""
+		image = bpy.data.images.load(path)
+		image.colorspace_settings.name = 'Non-Color'
+		try:
+			return self.pixel(image)[:3]
+		finally:
+			bpy.data.images.remove(image)
+
+	def test_autosave(self):
+		"""The first bake creates the file, and the next ones update it."""
+		import tempfile
+		for depth, extension in (('8', 'png'), ('32', 'exr')):
+			with self.subTest(extension), tempfile.TemporaryDirectory() as root:
+				self.setUp()
+				tt().bake_autosave = True
+				tt().bake_autosave_path = os.path.join(root, "new folder")
+				path = os.path.join(root, "new folder", "plane_base_color." + extension)
+				material = new_material("m")
+				obj = full_plane(material=material)
+				prefs().bake_32bit_float = depth
+				try:
+					for color in ((1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1)):
+						principled(material).inputs['Base Color'].default_value = color
+						image = self.bake('base_color', obj)
+						self.assertEqual((image.name, image.source, image.is_dirty), ("plane_base_color", 'FILE', False))
+						self.assertEqual(os.path.normpath(image.filepath_from_user()), os.path.normpath(path))
+						self.assertClose(self.pixel(image)[:3], color[:3], 0.02)
+						self.assertClose(self.saved(path), color[:3], 0.02)
+
+					# Without the option, the file keeps the last result
+					tt().bake_autosave = False
+					principled(material).inputs['Base Color'].default_value = (1, 1, 1, 1)
+					image = self.bake('base_color', obj)
+					self.assertClose(self.pixel(image)[:3], (1, 1, 1), 0.02)
+					self.assertClose(self.saved(path), (0, 0, 1), 0.02)
+				finally:
+					prefs().bake_32bit_float = '8'
+
+	def test_autosave_to_chosen_file(self):
+		"""An image that was saved somewhere else stays there."""
+		import tempfile
+		with tempfile.TemporaryDirectory() as root:
+			material = new_material("m", Base_Color=(1, 0, 0, 1))
+			obj = full_plane(material=material)
+			path = os.path.join(root, "chosen.tga")
+			self.run_op('uv.textools_texture_save', name=self.bake('base_color', obj).name, filepath=path)
+			tt().bake_autosave = True
+			tt().bake_autosave_path = os.path.join(root, "folder")
+			principled(material).inputs['Base Color'].default_value = (0, 1, 0, 1)
+			self.bake('base_color', obj)
+			self.assertClose(self.saved(path), (0, 1, 0), 0.02)
+			self.assertEqual(os.listdir(root), ["chosen.tga"])
+
+	def test_autosave_several_sets(self):
+		import tempfile
+		with tempfile.TemporaryDirectory() as root:
+			tt().bake_autosave = True
+			tt().bake_autosave_path = root
+			self.bake('base_color', full_plane("one", material=new_material("a")), full_plane("two", material=new_material("b")))
+			self.assertEqual(sorted(os.listdir(root)), ["one_base_color.png", "two_base_color.png"])
+
+	def test_autosave_problems(self):
+		"""When an image can't be saved, the bake is still there."""
+		import tempfile
+		self.assertFalse(bpy.data.filepath)
+		with tempfile.TemporaryDirectory() as root:
+			blocked = os.path.join(root, "a file")
+			open(blocked, 'w').close()
+			for folder in ("//textures/", "", blocked):
+				with self.subTest(folder=folder):
+					self.setUp()
+					tt().bake_autosave = True
+					tt().bake_autosave_path = folder
+					image = self.bake('base_color', full_plane(material=new_material("m", Base_Color=(0, 1, 0, 1))))
+					self.assertEqual((image.source, image.filepath, image.is_dirty), ('GENERATED', "", True))
+					self.assertClose(self.pixel(image)[:3], (0, 1, 0), 0.02)
+			self.assertEqual(os.listdir(root), ["a file"])
+
+	def test_panel_options(self):
+		"""The options that depend on the bake sets, or on another option"""
+		class Layout:
+			"""Stands in for the layout of Blender, and lists the names of the properties"""
+			names = []
+
+			def prop(self, data, name, **_):
+				data.bl_rna.properties[name]
+				self.names.append(name)
+
+			def __getattr__(self, _):
+				return lambda *_, **__: Layout()
+
+		def draw():
+			Layout.names = []
+			with uv_editor():
+				load_addon().UI_PT_Panel_Bake.draw(types.SimpleNamespace(layout=Layout()), bpy.context)
+			return Layout.names
+
+		projection = ['use_cage', 'bake_cage_extrusion', 'bake_ray_distance']
+		low, high, cage = (full_plane("thing_" + name) for name in ('low', 'high', 'cage'))
+		for objects, expected in (
+				((low,), []), ((low, high), projection), ((low, high, cage), projection[1:])):
+			with self.subTest(objects=[obj.name for obj in objects]):
+				activate(*objects, mode='OBJECT')
+				self.assertEqual([name for name in draw() if name in projection], expected)
+		for autosave in (False, True):
+			tt().bake_autosave = autosave
+			names = draw()
+			self.assertIn('bake_autosave', names)
+			self.assertEqual('bake_autosave_path' in names, autosave)
+
+	def test_autosave_packed(self):
+		"""The pixels packed in the Blender file must not come back in place of the new bake."""
+		import tempfile
+		with tempfile.TemporaryDirectory() as root:
+			tt().bake_autosave = True
+			tt().bake_autosave_path = root
+			material = new_material("m", Base_Color=(1, 0, 0, 1))
+			obj = full_plane(material=material)
+			self.bake('base_color', obj).pack()
+			principled(material).inputs['Base Color'].default_value = (0, 1, 0, 1)
+			image = self.bake('base_color', obj)
+			self.assertClose(self.saved(os.path.join(root, "plane_base_color.png")), (0, 1, 0), 0.02)
+			image.reload()
+			self.assertClose(self.pixel(image)[:3], (0, 1, 0), 0.02)
+
 	def test_unavailable_color_space(self):
 		"""The ACES color spaces only exist in custom configurations."""
 		image = self.bake('base_color', full_plane(material=new_material("m")), color_space='Utility - Linear - sRGB')
@@ -422,6 +661,33 @@ class BakeResults(BakeCase):
 				self.assertEqual([tuple(t.size) for t in image.tiles], [(self.SIZE, self.SIZE)] * 2)
 				self.assertClose(self.pixel(image)[:3], (0, 1, 0), 0.02)
 				self.assertEqual(image.name, "plane_base_color")
+
+	def test_autosave_udim(self):
+		"""Each tile has its own file, and the image keeps its path in the next bakes."""
+		import tempfile
+		material = new_material("m")
+		tiled = bpy.data.images.new("tiles", 16, 16, tiled=True)
+		tiled.tiles.new(1002)
+		material.node_tree.nodes.new('ShaderNodeTexImage').image = tiled
+		obj = new_mesh_object(
+			"two", [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0)], [(0, 1, 4, 3), (1, 2, 5, 4)],
+			[(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (2, 0), (2, 1), (1, 1)])
+		obj.data.materials.append(material)
+		with tempfile.TemporaryDirectory() as root:
+			tt().bake_autosave_path = root
+			for autosave, color, saved in (
+					(True, (1, 0, 0), (1, 0, 0)), (True, (0, 1, 0), (0, 1, 0)), (False, (0, 0, 1), (0, 1, 0)), (True, (1, 1, 0), (1, 1, 0))):
+				with self.subTest(autosave=autosave, color=color):
+					tt().bake_autosave = autosave
+					principled(material).inputs['Base Color'].default_value = (*color, 1)
+					image = self.bake('base_color', obj)
+					self.assertEqual((image.name, image.source, image.is_dirty), ("two_base_color", 'TILED', not autosave))
+					self.assertEqual(os.path.basename(image.filepath), "two_base_color.<UDIM>.png")
+					self.assertClose(self.pixel(image)[:3], color, 0.02)
+					files = ["two_base_color.1001.png", "two_base_color.1002.png"]
+					self.assertEqual(sorted(os.listdir(root)), files)
+					for file in files:
+						self.assertClose(self.saved(os.path.join(root, file)), saved, 0.02)
 
 	def test_reload_textures_keeps_bakes(self):
 		import tempfile

@@ -1,5 +1,6 @@
 import bpy
 import bmesh
+import os
 import numpy as np
 from mathutils import Vector
 from math import floor, pi
@@ -16,6 +17,16 @@ keywords_cage = ['cage']
 keywords_float = ['floater', 'float']
 
 split_chars = [' ', '_', '.', '-']
+
+file_formats = {
+	'.png': 'PNG',
+	'.tga': 'TARGA',
+	'.jpg': 'JPEG',
+	'.jpeg': 'JPEG',
+	'.tif': 'TIFF',
+	'.tiff': 'TIFF',
+	'.exr': 'OPEN_EXR'
+}
 
 # Index for the ID color of each material by session_uid, so the colors are consistent between bakes
 material_ids = {}
@@ -114,14 +125,14 @@ class TempMaterials:
 		return self.loaded
 
 
-	def load_uv(self):
-		"""The UVs are only available for baking when the material makes use of them"""
-		self.loaded = bpy.data.materials.new("TT_bake_uv")
+	def load_attribute(self, node_type):
+		"""Material that shows an attribute of the mesh"""
+		self.loaded = bpy.data.materials.new("TT_bake_attribute")
 		self.loaded.use_nodes = True
 		tree = self.loaded.node_tree
 		tree.nodes.clear()
 		emission = tree.nodes.new('ShaderNodeEmission')
-		tree.links.new(tree.nodes.new('ShaderNodeUVMap').outputs[0], emission.inputs['Color'])
+		tree.links.new(tree.nodes.new(node_type).outputs[0], emission.inputs['Color'])
 		tree.links.new(emission.outputs[0], tree.nodes.new('ShaderNodeOutputMaterial').inputs['Surface'])
 
 
@@ -218,6 +229,30 @@ def get_pixels(image):
 def set_pixels(image, pixels):
 	image.pixels.foreach_set(pixels.ravel())
 	image.update()
+
+
+def get_file_name(image):
+	marker = '.<UDIM>' if image.source == 'TILED' else ''
+	return bpy.path.clean_name(image.name) + marker + ('.exr' if image.is_float else '.png')
+
+
+def save_image(image, filepath):
+	"""Save the image and link it to the file. The format depends on the extension."""
+	root, extension = os.path.splitext(filepath)
+	if image.source == 'TILED' and '<UDIM>' not in os.path.basename(root):
+		# Each tile has its own file. If one of them has been chosen, the marker takes the place of its number.
+		number = next((f".{tile.number}" for tile in image.tiles if root.endswith(f".{tile.number}")), "")
+		filepath = f"{root.removesuffix(number)}.<UDIM>{extension}"
+
+	pre_format, pre_path = image.file_format, image.filepath_raw
+	image.file_format = file_formats[extension.lower()]
+	image.filepath_raw = filepath
+	try:
+		image.save()
+	except RuntimeError:
+		image.file_format = pre_format
+		image.filepath_raw = pre_path
+		raise
 
 
 def invert_image(image):
@@ -594,6 +629,15 @@ def setup_vertex_color_id_material(obj, materials):
 	if not layer:
 		print("This bake mode requires mesh color attributes.")
 		return
+
+	if tt_settings().color_assign_mode == 'VERTEXCOLORS':
+		color_id = utilities_color.get_color_layer(obj.data, utilities_color.color_id_layer_name)
+		if color_id and color_id.domain == 'CORNER':
+			colors = np.empty(len(color_id.data) * 4, dtype=np.float32)
+			color_id.data.foreach_get('color', colors)
+			layer.data.foreach_set('color', colors)
+			obj.data.update()
+			return
 
 	colors = {
 		i: utilities_color.get_color_id(material_ids[material.session_uid], 256, jitter=True)

@@ -288,7 +288,7 @@ TexTools bakes with Cycles. It creates the images, sets up the materials, and re
 | 3 | **Preview Texture** | Show the image of the UV Editor on the selected low-poly objects. The trash button removes the preview. **Alt+click** removes it from all objects. |
 | 4 | Baked images | Show an image in the UV Editor, save it, or delete it. After saving, the save button becomes a button that opens the file. |
 | 5 | Bake mode | Click the picture to choose what to bake. The options of the mode appear below it. |
-| 6 | **Cage Extrusion**, **Ray Distance** | Control how the high poly is projected. These appear when a set has a low and a high poly. |
+| 6 | **Cage**, **Cage Extrusion**, **Ray Distance** | Control how the high poly is projected. These appear when a set has a low and a high poly. |
 | 7 | **Lock** | Keep the current bake sets when you select something else. The buttons next to it select all the low-poly, high-poly, cage, or floater objects. |
 | 8 | Bake sets | Show the detected sets and their objects. Click a name to select the set. |
 | 9 | **Force** | Change how sets are formed. See [Bake several objects](#bake-several-objects). |
@@ -331,6 +331,8 @@ With a **Cage Extrusion** of 0, any detail that sticks out of the low poly is mi
 
 **Ray Distance** limits how far the projection looks for the high poly. 0 means no limit.
 
+**Cage** is Blender's own option, the same as in the render settings. Turn it on when detail is missing along the edges of a low poly with flat shading or sharp edges. Blender then makes a cage from the low poly, without gaps at the edges. It makes no difference if the whole low poly has smooth shading. The option is hidden when all the sets have their own cage objects.
+
 ### Save The Images
 
 Baked images only exist in memory until you save them.
@@ -338,7 +340,14 @@ Baked images only exist in memory until you save them.
 1. Click the save button next to the image in the Baking panel.
 2. Choose a folder and a name with the extension `.png`, `.tga`, `.jpg`, `.tif`, or `.exr`.
 
-The next bakes keep using that file for the image, but they don't write to it. Save again with **Image > Save** in the UV Editor. UDIM images also have to be saved from this menu.
+UDIM images get one file for each tile, such as `crate_base_color.1001.png`.
+
+The next bakes keep using that file for the image, but they don't write to it. Save again with **Image > Save** in the UV Editor, or turn on **Auto Save** in the Baking panel to save the images each time a bake finishes:
+
+- An image that already has a file is saved to that file.
+- Any other image is saved to the folder below the option, as `.png`, or as `.exr` if it has 32 bits. Files with the same name are replaced.
+
+The default folder is `textures`, next to the Blender file, so save the Blender file first. If an image can't be saved, a message appears in the status bar, and you still have the bake.
 
 ### Preview The Result
 
@@ -374,13 +383,14 @@ Results of some modes on the same crate:
 | Position | Position inside the bounds of the object, as a color | |
 | Wireframe | Edges of the mesh | Thickness |
 | Element ID | One color for each loose part | |
-| Material ID | One color for each material | |
+| Material ID | One color for each material. If [Color ID](#color-id) is in **Vertex Colors** mode, the colors that you assigned with it | |
 | Face Selection | Mask of the faces that are selected in the mesh | |
 | UV | The UV coordinates as a color | |
+| Color Attribute | The default color attribute of the mesh. That is the one with the active camera icon in **Object Data > Color Attributes** | |
 
-**Material modes** store the value of a single input of the Principled BSDF, also inside node groups and mixed shaders: Base Color, Metallic, Specular, Specular Tint, Anisotropic, Anisotropic Rot, Sheen, Sheen Tint, Clearcoat, Clearcoat Rough, SSS Color (the same as Base Color), SSS Strength, Transm Rough (the plain Roughness input), Emission Power, and Alpha.
+**Material modes** store the value of a single input of the Principled BSDF, also inside node groups and mixed shaders: Base Color, Metallic, Specular, Specular Tint, Anisotropic, Anisotropic Rot, Sheen, Sheen Tint, Clearcoat, Clearcoat Rough, Clearcoat Tint, SSS Color (the same as Base Color), SSS Strength, Transm Rough (the plain Roughness input), Emission Power, and Alpha.
 
-**Render modes** come straight from Cycles: Combined, Diffuse, Roughness, Glossiness, Emission, Transmission, Environment, and Shadow. They include the influence of other inputs. Combined has options for the lighting and the material contributions. Roughness, for example, also depends on the coat, so use Transm Rough to get the plain input.
+**Render modes** come straight from Cycles: Combined, Diffuse, Roughness, Glossiness, Emission, Transmission, Environment, and Shadow. They include the influence of other inputs. Combined has options for the lighting and the material contributions. Roughness and Glossiness, for example, also depend on the coat. To get the plain input, turn on **Ignore other channels when baking Roughness and Glossiness** in the [preferences](#preferences).
 
 ### Bake Several Objects
 
@@ -407,9 +417,10 @@ If a material of the set uses a tiled image, TexTools bakes the same tiles into 
 | **Bake** is grayed out | Select a mesh object, and read the message below the button. |
 | "Need high and low" | Select both objects, and check their names. |
 | "Materials needed" or "BSDF nodes needed" | Give the object a material with a Principled BSDF. |
+| "Color attributes needed" | Add a color attribute to the mesh, or choose another bake mode. |
 | "No UV map available" | Unwrap the low poly. |
 | The number of cage and low-poly objects doesn't match | Add the missing cage, or deselect the cages. |
-| Details are missing or edges look broken | Raise **Cage Extrusion**. |
+| Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. |
 | Parts of other objects appear in the bake | Lower **Cage Extrusion**, set a **Ray Distance**, or use **Explode**. |
 | The normal map looks inverted in another program | Change **Swizzle Coordinates** in the preferences. |
 | Bands in smooth normal maps | Set **Image depth** to 32 Bit in the preferences, and save as `.exr`. |
@@ -512,6 +523,7 @@ Open **Edit > Preferences > Add-ons**, search for TexTools, and open its entry.
 | Detect Objects with Subdiv or Bevel Mods | Treats these objects as high poly when several objects are selected. |
 | Ignore Alpha | Bakes other modes as if the material were opaque. |
 | Ignore other channels when baking Transmission | Bakes the plain Transmission input. |
+| Ignore other channels when baking Roughness and Glossiness | Bakes the plain Roughness input, without the influence of the coat. |
 | Ignore Emission Strength | Bakes the emission color without its strength. |
 | Bake Mode Panel Scale | Sets the size of the pictures in the bake mode menu. |
 | Texel Density Unit Scale | Multiplies the texel density, for example to work in pixels per centimeter. |
@@ -634,8 +646,8 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | Reload Textures<br>*Reload Textures and remove unused Textures* | `uv.textools_texture_reload_all` | [op_texture_reload_all.py](../operators/op_texture_reload_all.py) | Reloads file textures and removes unused images and materials. Images with unsaved changes, such as new bakes, are neither reloaded nor removed. |
 | Preview Texture | `uv.textools_texture_preview` | [op_texture_preview.py](../operators/op_texture_preview.py) | Applies the UV editor background image as a temporary material override on the appropriate selected object. |
 | Preview Texture trash<br>*Texture Preview Cleanup* | `uv.textools_texture_preview_cleanup` | [op_texture_preview_cleanup.py](../operators/op_texture_preview_cleanup.py) | Removes and unlinks texture preview data from selected objects. The `bool_all` option applies cleanup to all objects in the blend file. |
-| Image list: open<br>*Open Texture* | `uv.textools_texture_open` | [op_texture_open.py](../operators/op_texture_open.py) | Opens the named Blender image file path in the operating system. |
-| Image list: save<br>*Save Texture* | `uv.textools_texture_save` | [op_texture_save.py](../operators/op_texture_save.py) | Opens a file browser and saves the named image to the chosen path. The format follows the file extension (PNG, TGA, JPEG, TIFF, or OpenEXR), and the image stays linked to the saved file. UDIM images have to be saved from Blender's Image menu. |
+| Image list: open<br>*Open Texture* | `uv.textools_texture_open` | [op_texture_open.py](../operators/op_texture_open.py) | Opens the file of the named image in the operating system. For a UDIM image, it opens the first tile. |
+| Image list: save<br>*Save Texture* | `uv.textools_texture_save` | [op_texture_save.py](../operators/op_texture_save.py) | Opens a file browser and saves the named image to the chosen path. The format follows the file extension (PNG, TGA, JPEG, TIFF, or OpenEXR), and the image stays linked to the saved file. UDIM images get one file for each tile: the `<UDIM>` marker is added to the name if it's missing. |
 | Image list: name<br>*Select Texture* | `uv.textools_texture_select` | [op_texture_select.py](../operators/op_texture_select.py) | Selects a named image, tries to infer the matching bake mode from the image name, and assigns the image to UV editor views. |
 | Image list: X<br>*Remove Texture* | `uv.textools_texture_remove` | [op_texture_remove.py](../operators/op_texture_remove.py) | Removes the named Blender image datablock and unlinks it from users. |
 
@@ -656,6 +668,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 **Related Blender tools**
 
 - Partial: Bake extends `bpy.ops.object.bake` with bake sets, generated target images, single-channel material bakes, Color ID and vertex-color sources, UDIM handling, and post-processing of the baked images.
+- Same: The Cage option is `scene.render.bake.use_cage`, and Auto Save uses `Image.save()`. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers
@@ -663,8 +676,8 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 The active mode is stored in `scene.TT_bake_mode` as the identifier plus `.bip`, for example `normal_tangent.bip`. The identifier is also the last part of the image names.
 
 - Normal and surface detail: `normal_tangent_bevel`, `normal_object_bevel`, `normal_object`, `normal_tangent`, `curvature`, `bevel_mask`, `wireframe`, `thickness`, `cavity`.
-- Selection and ID sources: `selection`, `dust`, `id_element`, `id_material`, `position`, `paint_base`.
-- Material channels: `base_color`, `sss_color`, `specular_tint`, `specular`, `sss_strength`, `metallic`, `anisotropic`, `anisotropic_rotation`, `sheen`, `sheen_tint`, `clearcoat`, `clearcoat_roughness`, `transmission_roughness`, `emission_strength`, `alpha`.
+- Selection and ID sources: `selection`, `dust`, `id_element`, `id_material`, `color_attribute`, `position`, `paint_base`.
+- Material channels: `base_color`, `sss_color`, `specular_tint`, `specular`, `sss_strength`, `metallic`, `anisotropic`, `anisotropic_rotation`, `sheen`, `sheen_tint`, `clearcoat`, `clearcoat_roughness`, `clearcoat_tint`, `transmission_roughness`, `emission_strength`, `alpha`.
 - Blender bake outputs: `ao`, `shadow`, `combined`, `glossiness`, `roughness`, `diffuse`, `environment`, `transmission`, `uv`, `emission`.
 
 Technical notes:

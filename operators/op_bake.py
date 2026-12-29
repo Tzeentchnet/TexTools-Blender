@@ -41,6 +41,7 @@ modes = {
 	'sheen_tint':                 ub.BakeMode(channel='Sheen Tint'),
 	'clearcoat':                  ub.BakeMode(channel='Coat Weight'),
 	'clearcoat_roughness':        ub.BakeMode(channel='Coat Roughness'),
+	'clearcoat_tint':             ub.BakeMode(channel='Coat Tint'),
 	'transmission_roughness':     ub.BakeMode(channel='Roughness'),
 	'emission_strength':          ub.BakeMode(channel='Emission Strength'),
 	'alpha':                      ub.BakeMode(channel='Alpha'),
@@ -56,6 +57,7 @@ modes = {
 	'environment':                ub.BakeMode(type='ENVIRONMENT'),
 	'transmission':               ub.BakeMode(type='TRANSMISSION'),
 	'uv':                         ub.BakeMode(type='UV'),
+	'color_attribute':            ub.BakeMode(type='EMIT'),
 	'emission':                   ub.BakeMode(type='EMIT'),
 }
 
@@ -150,6 +152,8 @@ class op(bpy.types.Operator):
 def get_mode(bake_mode):
 	if bake_mode == 'transmission' and prefs().bool_clean_transmission:
 		return ub.BakeMode(channel='Transmission Weight')
+	if bake_mode in {'roughness', 'glossiness'} and prefs().bool_clean_roughness:
+		return ub.BakeMode(channel='Roughness', invert=modes[bake_mode].invert)
 	return modes[bake_mode]
 
 
@@ -165,6 +169,14 @@ def get_bake_error(bake_mode):
 		bake_settings = bpy.context.scene.render.bake
 		if not any((bake_settings.use_pass_direct, bake_settings.use_pass_indirect, bake_settings.use_pass_emit)):
 			return "Lighting or Emit pass needed"
+		return ""
+
+	if bake_mode == 'color_attribute':
+		for bset in settings.sets:
+			for obj in bset.get_sources():
+				colors = obj.data.color_attributes
+				if colors.default_color_name not in colors:
+					return "Color attributes needed"
 		return ""
 
 	mode = get_mode(bake_mode)
@@ -197,7 +209,7 @@ class BakeImage:
 			bpy.data.images.remove(self.copy)
 			if not self.is_finished:
 				self.image.reload()
-		elif self.previous and self.keep_file and self.is_finished:
+		elif self.previous and self.keep_file and self.is_finished and self.image.source != 'TILED':
 			# Avoid Circular Dependency method C: the previous image receives the result, which preserves its external linking
 			pixels = np.empty(len(self.image.pixels), dtype=np.float32)
 			self.image.pixels.foreach_get(pixels)
@@ -208,13 +220,18 @@ class BakeImage:
 			self.previous.update()
 			self.image.user_remap(self.previous)
 			bpy.data.images.remove(self.image)
+			self.image = self.previous
 		elif self.previous:
 			# Avoid Circular Dependency method B: the previous image has to be substituted for the new one
 			unused, image = (self.previous, self.image) if self.is_finished else (self.image, self.previous)
+			if self.keep_file and self.is_finished:
+				image.file_format = unused.file_format
+				image.filepath_raw = unused.filepath_raw
 			unused.user_remap(image)
 			bpy.data.images.remove(unused)
 			# Always set the proper name to the newly baked image
 			image.name = self.name
+			self.image = image
 		elif not self.is_finished:
 			bpy.data.images.remove(self.image)
 
@@ -280,7 +297,11 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 		if mode.material:
 			setup_material_loaded(bake_mode, materials.load(mode.material, get_material_path(bake_mode)))
 		elif bake_mode == 'uv':
-			materials.load_uv()
+			# The UVs are only available for baking when the material makes use of them
+			materials.load_attribute('ShaderNodeUVMap')
+		elif bake_mode == 'color_attribute':
+			# Without a name, the node reads the default color attribute of each mesh
+			materials.load_attribute('ShaderNodeVertexColor')
 
 		# Substitute original materials for temporary ones
 		for bset in sets:
@@ -333,8 +354,6 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 					mode.composite(target.image)
 				target.is_finished = True
 
-			# TODO: if autosave: image.save()
-
 	finally:
 		# Restore the objects whether or not there is a problem during the baking
 		for obj, state in hide_render.items():
@@ -348,6 +367,28 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 		materials.restore()
 		for target in images:
 			target.finish()
+		if tt_settings().bake_autosave:
+			for target in images:
+				if target.is_finished:
+					autosave_image(target.image, warnings)
+
+
+def autosave_image(image, warnings):
+	"""Update the file of the image, or create one in the chosen folder if it has none"""
+	try:
+		if image.filepath:
+			image.save()
+			return
+		folder = tt_settings().bake_autosave_path or "//"
+		if folder.startswith("//") and not bpy.data.filepath:
+			warnings.append("Images not saved: save the Blender file first, or choose a folder that isn't relative to it")
+			return
+		if not folder.endswith(("/", "\\")):
+			folder += "/"
+		ub.save_image(image, folder + ub.get_file_name(image))
+	except RuntimeError as error:
+		# The last line has the names of the image and the file
+		warnings.append(str(error).strip().splitlines()[-1].removeprefix("Error: "))
 
 
 def select_objects(active, objects):
@@ -417,10 +458,10 @@ def setup_image(warnings, mode, name, width, height, tiles):
 
 	previous_image = bpy.data.images.get(name)
 	keep_file = bool(
-		previous_image and previous_image.source == 'FILE' and not tiles and previous_image.is_float == is_float_32 and
-		os.path.isfile(bpy.path.abspath(previous_image.filepath)))
+		previous_image and previous_image.source == ('TILED' if tiles else 'FILE') and
+		previous_image.is_float == is_float_32 and os.path.isfile(previous_image.filepath_from_user()))
 	# Blender 5.0 and 5.1 load the file again when they start to bake, which would discard the changes made here
-	if keep_file and settings.bversion >= 5.2:
+	if keep_file and not tiles and settings.bversion >= 5.2:
 		# Preserve the external linking of the existing image
 		image = previous_image
 		target = BakeImage(image, name, previous_image, previous_image.copy())
@@ -511,12 +552,13 @@ def cycles_bake(bake_mode, padding, sampling_scale, is_multi, obj_cage):
 		'type': mode.type,
 		'use_clear': False,
 		'use_selected_to_active': is_multi,
+		# Without a cage object, Blender can make a cage from the low poly
+		'use_cage': bool(obj_cage) or bake_settings.use_cage,
 		'cage_extrusion': tt_settings().bake_cage_extrusion,
 		'max_ray_distance': tt_settings().bake_ray_distance,
 		'normal_space': mode.normal_space
 	}
 	if obj_cage:
-		kwargs['use_cage'] = True
 		kwargs['cage_object'] = obj_cage.name
 
 	bpy.ops.object.bake(**kwargs)

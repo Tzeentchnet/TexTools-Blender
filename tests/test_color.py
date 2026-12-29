@@ -216,6 +216,37 @@ class Textures(TestCase):
 		with self.assertRaisesRegex(RuntimeError, "Unsupported file extension"):
 			self.run_op('uv.textools_texture_save', name=image.name, filepath="out.xyz")
 
+	def test_save_tiles(self):
+		"""The marker for the number of the tile is added to the name when it's missing."""
+		import tempfile
+		for name, expected in (
+				("out.png", "out"), ("out.<UDIM>.exr", "out"), ("out.1002.png", "out"), ("size_1024.png", "size_1024")):
+			with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+				image = bpy.data.images.new("tiled", 4, 4, tiled=True, float_buffer=True)
+				with bpy.context.temp_override(edit_image=image):
+					bpy.ops.image.tile_add(number=1002, count=1, width=4, height=4, float=True, color=(0, 1, 0, 1))
+				self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(folder, name))
+				extension = os.path.splitext(name)[1]
+				self.assertEqual(sorted(os.listdir(folder)), [f"{expected}.1001{extension}", f"{expected}.1002{extension}"])
+				self.assertEqual((image.source, os.path.basename(image.filepath)), ('TILED', f"{expected}.<UDIM>{extension}"))
+				bpy.data.images.remove(image)
+
+	def test_open(self):
+		import tempfile
+		from unittest import mock
+		module = sub('operators.op_texture_open')
+		with tempfile.TemporaryDirectory() as folder:
+			for tiled, expected in ((False, "out.png"), (True, "out.1001.png")):
+				with self.subTest(tiled=tiled):
+					image = bpy.data.images.new("image", 4, 4, tiled=tiled)
+					self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(folder, "out.png"))
+					opened = []
+					with mock.patch.object(module.os, 'startfile', opened.append, create=True), \
+							mock.patch.object(module.subprocess, 'call', lambda command: opened.append(command[1])):
+						self.run_op('uv.textools_texture_open', name=image.name)
+					self.assertEqual([os.path.normpath(path) for path in opened], [os.path.normpath(os.path.join(folder, expected))])
+					bpy.data.images.remove(image)
+
 	def test_select_and_remove(self):
 		bpy.data.images.new("thing_metallic", 4, 4)
 		bpy.data.images.new("not a bake", 4, 4)

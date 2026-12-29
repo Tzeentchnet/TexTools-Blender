@@ -61,11 +61,12 @@ def icon_get(name):
 
 
 def generate_bake_mode_previews():
-	# Scenes store the number of the mode, so it can't change: "displacement" keeps its place, although it isn't available.
+	# Scenes store the number of the mode, so it can't change: "displacement" keeps its place, although it isn't available,
+	# and new modes have to be added at the end of this list.
+	added = ["clearcoat_tint", "color_attribute"]
+	numbers = {mode: i for i, mode in enumerate(sorted({*op_bake.modes, "displacement"}.difference(added)) + added)}
 	# The identifiers end in ".bip" since the images had that format. Scripts can depend on them.
-	return [
-		(f"{mode}.bip", mode, "", thumbnail_previews[mode].icon_id, i)
-		for i, mode in enumerate(sorted({*op_bake.modes, "displacement"})) if mode in op_bake.modes]
+	return [(f"{mode}.bip", mode, "", thumbnail_previews[mode].icon_id, numbers[mode]) for mode in sorted(op_bake.modes)]
 
 
 def GetContextView3D():
@@ -116,7 +117,7 @@ def set_bake_color_space_int(bake_mode):
 		return 2
 	elif color_space in ('PBR', 'APBR'):
 		if (op_bake.modes[bake_mode].material != "") or (bake_mode == 'transmission' and not prefs().bool_clean_transmission) or \
-				bake_mode in {'diffuse', 'base_color', 'sss_color', 'emission', 'environment', 'combined'}:
+				bake_mode in {'diffuse', 'base_color', 'sss_color', 'emission', 'environment', 'combined', 'color_attribute'}:
 			return 0 if color_space == 'PBR' else 2
 		return 1 if color_space == 'PBR' else 3
 

@@ -12,7 +12,7 @@ NUMBERS = {
 	'normal_tangent_bevel': 24, 'paint_base': 25, 'position': 26, 'roughness': 27, 'selection': 28,
 	'shadow': 29, 'sheen': 30, 'sheen_tint': 31, 'specular': 32, 'specular_tint': 33, 'sss_color': 34,
 	'sss_strength': 35, 'thickness': 36, 'transmission': 37, 'transmission_roughness': 38, 'uv': 39,
-	'wireframe': 40,
+	'wireframe': 40, 'clearcoat_tint': 41, 'color_attribute': 42,
 }
 
 

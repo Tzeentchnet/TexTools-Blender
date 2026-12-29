@@ -30,7 +30,7 @@ def open_texture(self, context):
 		image = bpy.data.images[self.name]
 		
 		if image.filepath != "":
-			path = bpy.path.abspath(image.filepath)
+			path = image.filepath_from_user()  # With UDIM Tiles, this is the file of the first one
 			# https://meshlogic.github.io/posts/blender/addons/extra-image-list/
 			# https://docs.blender.org/api/blender_python_api_2_78_release/bpy.ops.image.html
 			print("Open: {}".format(path))

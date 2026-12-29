@@ -1,16 +1,7 @@
 import bpy
 import os
 
-
-file_formats = {
-	'.png': 'PNG',
-	'.tga': 'TARGA',
-	'.jpg': 'JPEG',
-	'.jpeg': 'JPEG',
-	'.tif': 'TIFF',
-	'.tiff': 'TIFF',
-	'.exr': 'OPEN_EXR'
-}
+from ..utilities.utilities_bake import file_formats, get_file_name, save_image
 
 
 
@@ -31,8 +22,7 @@ class op(bpy.types.Operator):
 		if not image:
 			return {'CANCELLED'}
 
-		name = bpy.path.clean_name(image.name) + ('.exr' if image.is_float else '.png')
-		self.filepath = os.path.join(os.path.dirname(bpy.data.filepath), name)
+		self.filepath = os.path.join(os.path.dirname(bpy.data.filepath), get_file_name(image))
 		context.window_manager.fileselect_add(self)
 		return {'RUNNING_MODAL'}
 
@@ -42,25 +32,17 @@ class op(bpy.types.Operator):
 		if not image:
 			self.report({'ERROR'}, f"Image '{self.name}' not found")
 			return {'CANCELLED'}
-		if image.source == 'TILED':
-			self.report({'ERROR'}, "UDIM Tiles have to be saved from the Image menu of the editor")
-			return {'CANCELLED'}
 
 		extension = os.path.splitext(self.filepath)[1].lower()
 		if extension not in file_formats:
 			self.report({'ERROR'}, f"Unsupported file extension '{extension}', use one of: {' '.join(file_formats)}")
 			return {'CANCELLED'}
 
-		pre_format, pre_path = image.file_format, image.filepath_raw
-		image.file_format = file_formats[extension]
-		image.filepath_raw = self.filepath
 		try:
-			image.save()
+			save_image(image, self.filepath)
 		except RuntimeError as error:
-			image.file_format = pre_format
-			image.filepath_raw = pre_path
 			self.report({'ERROR'}, str(error))
 			return {'CANCELLED'}
 
-		self.report({'INFO'}, f"Saved {self.filepath}")
+		self.report({'INFO'}, f"Saved {image.filepath}")
 		return {'FINISHED'}

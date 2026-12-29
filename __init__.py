@@ -177,6 +177,10 @@ class Panel_Preferences(AddonPreferences):
 		name="Ignore other channels when baking Transmission", 
 		default=False
 	)
+	bool_clean_roughness: BoolProperty(
+		name="Ignore other channels when baking Roughness and Glossiness", 
+		default=False
+	)
 	bool_color_id_vertex_color_gamma: BoolProperty(
 		name="Apply gamma to ID Colors in Vertex Color mode for visual consistency", 
 		default=False
@@ -259,6 +263,7 @@ class Panel_Preferences(AddonPreferences):
 		col = box.column(align=True)
 		col.prop(self, "bool_alpha_ignore", icon='ANIM')
 		col.prop(self, "bool_clean_transmission", icon='ANIM')
+		col.prop(self, "bool_clean_roughness", icon='ANIM')
 		col.prop(self, "bool_emission_ignore", icon='ANIM')
 		col.prop(self, "bake_mode_panel_scale")
 
@@ -615,6 +620,18 @@ class TexToolsSettings(PropertyGroup):
 		default = (0.0, 0.0, 0.0, 1.0), 
 		get = get_bake_back_color, 
 		set = set_bake_back_color
+	)
+	bake_autosave : BoolProperty(
+		name="Auto Save",
+		description="Save the images when a bake finishes. An image that already has a file is saved to it, replacing its content",
+		default = False
+	)
+	bake_autosave_path : StringProperty(
+		name="Folder",
+		description="Folder for the images that don't have a file yet. Files with the same name are replaced",
+		default = "//textures/",
+		subtype = 'DIR_PATH',
+		options = {'ANIMATABLE', 'PATH_SUPPORTS_BLEND_RELATIVE'}
 	)
 	bake_freeze_selection : BoolProperty(
 		name="Lock",
@@ -1087,6 +1104,12 @@ class UI_PT_Panel_Bake(Panel):
 		# Background Color Picker
 		if preferences.bool_bake_back_color == 'CUSTOM':
 			col.prop(tt_settings(), "bake_back_color", text="")
+
+		# Automatic saving
+		col = box.column(align=True)
+		col.prop(tt_settings(), "bake_autosave")
+		if tt_settings().bake_autosave:
+			col.prop(tt_settings(), "bake_autosave_path", text="")
 		
 		col = box.column(align=True)
 
@@ -1142,12 +1165,13 @@ class UI_PT_Panel_Bake(Panel):
 
 		# Optional Parameters
 		col.separator()
-		for bset in settings.sets:
-			if len(bset.objects_high) > 0 and len(bset.objects_low) > 0:
-				col.prop(tt_settings(), "bake_cage_extrusion")
-				if settings.bversion >= 2.90:
-					col.prop(tt_settings(), "bake_ray_distance")
-				break
+		projected_sets = [bset for bset in settings.sets if bset.objects_low and bset.objects_high]
+		if projected_sets:
+			if any(not bset.objects_cage for bset in projected_sets):
+				col.prop(context.scene.render.bake, "use_cage")
+			col.prop(tt_settings(), "bake_cage_extrusion")
+			if settings.bversion >= 2.90:
+				col.prop(tt_settings(), "bake_ray_distance")
 
 		# Display Bake mode properties / parameters
 		if bake_mode in op_bake.modes:
