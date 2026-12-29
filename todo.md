@@ -6,7 +6,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Before The Next Release
 
-- [ ] **Choose a new version number.** The tag `v1.6.2` already exists, and [blender_manifest.toml](blender_manifest.toml) still says 1.6.2.
 - [ ] **Test Blender 5.0 and 5.1, or stop supporting them.** The manifest allows 5.0 and later, but the tests have only run on 5.2 and 5.3. If nobody can test the older versions, raise `blender_version_min` to 5.2.0.
 - [ ] **Test by hand what the automated tests can't.** This means baking on the GPU, and selecting UVs with the mouse before using a tool.
 - [ ] **Decide where users report problems.** The website in the manifest and the "GIT Code" button in the preferences lead to the upstream repository, and issues are turned off in this one.
