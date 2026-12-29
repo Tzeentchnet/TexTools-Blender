@@ -523,7 +523,7 @@ class TexToolsSettings(PropertyGroup):
 	)
 	bake_curvature_size : IntProperty(
 		name = "Curvature",
-		description = "Curvature offset in pixels to process",
+		description = "Distance in pixels between the normals that are compared. For vertex colors, how strong the curvature is",
 		default = 1,
 		min = 1,
 		max = 64
@@ -1260,7 +1260,7 @@ class UI_PT_Panel_Bake(Panel):
 			col.prop(bake_settings, "use_pass_emit")
 
 		# Warning about projection requirement
-		if any(op_bake.modes[mode].use_project for mode in bake_modes) and len(settings.sets) > 0:
+		if any(op_bake.get_mode(mode).use_project for mode in bake_modes) and len(settings.sets) > 0:
 			if len(settings.sets[0].objects_high) == 0 or len(settings.sets[0].objects_low) == 0:
 				col.label(text="Need high and low;", icon='ERROR')
 				row = col.row()

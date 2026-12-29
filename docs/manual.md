@@ -422,7 +422,7 @@ Results of some modes on the same crate:
 | Tangent Normal | Normal map for game engines and most materials. Needs a high poly | |
 | Object Normal | Normal map in object space | |
 | Tangent Bevel, Object Bevel | Normal maps with rounded edges, also without a high poly | Bevel Samples, Radius |
-| Curvature | Bright edges and dark grooves on gray. Needs a high poly | Curvature |
+| Curvature | Bright edges and dark grooves on gray. Needs a high poly, except for [vertex colors](#bake-to-vertex-colors) | Curvature |
 | Bevel Mask | Mask of the edges | Bevel Samples, Radius |
 | AO | Ambient occlusion | Samples |
 | Thickness | How thin the object is at each point | Samples, Distance, Contrast, Only Local |
@@ -461,7 +461,7 @@ If a material of the set uses a tiled image, TexTools bakes the same tiles into 
 
 ### Bake To Vertex Colors
 
-Any mode except Curvature can also be stored in the mesh, for example to pack masks for a game engine:
+All the modes can also be stored in the mesh, for example to pack masks for a game engine:
 
 1. Choose **Active Color Attribute** in the list below the Bake button. It's the same option as in the render settings of Blender.
 2. Choose the channel. **RGB** stores the color. **R**, **G**, **B**, and **A** store its brightness in a single channel. The other channels don't change, so you can bake AO into **R**, Cavity into **G**, and so on.
@@ -473,6 +473,7 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 
 - There is one color for each vertex or corner, so the detail depends on the density of the mesh. Image options such as the size, padding, and anti-aliasing don't matter.
 - For AO, raise **Samples** if neighboring vertices look uneven.
+- Curvature compares each vertex with its neighbors, so it works best on dense and even meshes. It includes the shape of the low poly, and doesn't need a high poly. The **Curvature** option sets how strong it is.
 - To see the colors, set **Color** to **Attribute** in the Viewport Shading options of the 3D View.
 - In Blender 5.0, the low poly needs a UV map. Later versions don't need it.
 - If masks look too bright after an FBX export, set **Vertex Colors** to **Linear** in the export options.
@@ -487,7 +488,6 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | "Color attributes needed" | Add a color attribute to the mesh, or choose another bake mode. |
 | "Choose a mode for a channel" | All the channels are set to **None**. Choose at least one bake mode, or click another button than **All**. |
 | A message that starts with a channel, such as "G: Materials needed" | The bake mode of that channel can't be baked. Solve the problem, or choose another mode for it. |
-| "This mode needs an image" | Curvature can't be baked to vertex colors. Try Cavity, or choose **Image Textures** below the Bake button. |
 | "No UV map available" | Unwrap the low poly. |
 | "UDIM Tiles can't be kept" | Turn on **Clear Image**. The bake then replaces the whole image. |
 | "UDIM Tiles can't share an image" | Turn off **Pack Channels**. Each mode then gets its own image. |
@@ -760,7 +760,7 @@ If `bake_channel` in `scene.texToolsSettings` is `ALL`, the modes come from `bak
 Technical notes:
 
 - Baking works on temporary copies of the materials. Materials, render settings, and visibility are restored when the bake finishes or fails, and a failed bake keeps the previous image.
-- `curvature` is computed from a tangent-space normal map.
+- `curvature` is computed from a tangent-space normal map. For vertex colors, it compares the object-space normals at both ends of each edge instead, so it doesn't depend on the UVs.
 - `emission` ignores Emission Strength by default, except for materials where the strength is 0.
 
 ### Color ID Tools

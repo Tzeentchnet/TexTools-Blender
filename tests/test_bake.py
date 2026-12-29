@@ -936,9 +936,17 @@ class BakeResults(BakeCase):
 		bpy.context.scene.render.bake.target = 'VERTEX_COLORS'
 		try:
 			names = draw()
+			activate(low, mode='OBJECT')
+			tt().bake_channel = 'ALL'
+			curvature_names = draw()
+			tt().bake_mode_rgb = 'normal_tangent'
+			self.assertIn("Need high and low;", draw())
 		finally:
 			bpy.context.scene.render.bake.target = 'IMAGE_TEXTURES'
 		self.assertFalse(image_options & set(names))
+		# Curvature only needs a high poly for images
+		self.assertIn('bake_curvature_size', curvature_names)
+		self.assertNotIn("Need high and low;", curvature_names)
 		self.assertTrue({'target', 'bake_channel', 'bake_cage_extrusion', "Bake 2x", "Into Color, masks"} <= set(names), names)
 
 	def test_autosave_packed(self):
@@ -2297,11 +2305,9 @@ class BakeToColors(BakeCase):
 
 	def test_all_channels_requirements(self):
 		obj = self.grid("thing", material=new_material("m"))
-		for modes, expected in (({'R': 'ao', 'G': 'curvature'}, "G: This mode needs an image"), ({}, "Choose a mode for a channel")):
-			with self.subTest(modes=modes):
-				with self.assertRaisesRegex(RuntimeError, "poll"):
-					self.bake_all(modes, obj)
-				self.assertEqual(sub('settings').bake_error, expected)
+		with self.assertRaisesRegex(RuntimeError, "poll"):
+			self.bake_all({}, obj)
+		self.assertEqual(sub('settings').bake_error, "Choose a mode for a channel")
 		self.assertFalse(obj.data.color_attributes)
 
 	def test_every_mode(self):
@@ -2311,16 +2317,275 @@ class BakeToColors(BakeCase):
 				self.setUp()
 				obj = self.grid("thing", material=new_material("m"))
 				self.add(obj)
-				if modes[mode].composite:
-					with self.assertRaisesRegex(RuntimeError, "poll"):
-						self.bake(mode, obj)
-					self.assertEqual(sub('settings').bake_error, "This mode needs an image")
-					self.assertColors(self.colors(obj), (0.1, 0.2, 0.3, 0.4))
-				else:
-					self.bake(mode, obj)
+				self.bake(mode, obj)
 				attributes = obj.data.color_attributes
 				self.assertEqual([a.name for a in attributes], ["target"])
 				self.assertEqual((attributes.active_color_name, attributes.default_color_name), ("target", "target"))
+
+	# Flat, with a ridge at x = 3 and a groove at x = 7
+	RELIEF = 0, 0, 0, 0.6, 0, 0, 0, -0.6, 0, 0, 0
+	FLAT = 0.468
+
+	def strip(self, name, heights=RELIEF, z=0.0, margin=0.0, uv=True, is_split=False, smooth=False):
+		"""One quad between each two heights. All of them are at the same place in the UV map."""
+		count = len(heights)
+		verts = [(x, y, height + z) for y in (-margin, 1 + margin) for x, height in enumerate(heights)]
+		faces = [(x, x + 1, count + x + 1, count + x) for x in range(count - 1)]
+		if is_split:
+			verts = [verts[i] for face in faces for i in face]
+			faces = [tuple(range(i, i + 4)) for i in range(0, len(verts), 4)]
+		obj = new_mesh_object(name, verts, faces, [(0, 0), (1, 0), (1, 1), (0, 1)] * len(faces))
+		if not uv:
+			obj.data.uv_layers.remove(obj.data.uv_layers[0])
+		obj.data.polygons.foreach_set('use_smooth', [smooth] * len(faces))
+		return obj
+
+	def curvature(self, *objects, channel='RGB', name="Color", mode='curvature'):
+		"""Bake, and return the value of each corner, in the order of the faces"""
+		self.bake(mode, *objects, channel=channel)
+		mesh = objects[0].data
+		colors = self.colors(objects[0], name)
+		if mesh.color_attributes[name].domain == 'POINT':
+			colors = [colors[loop.vertex_index] for loop in mesh.loops]
+		if channel == 'RGB':
+			for color in colors:
+				self.assertClose(color[:3], (color[0],) * 3, 1e-6)
+		return [color['RGBA'.index(channel) if channel != 'RGB' else 0] for color in colors]
+
+	def assertRelief(self, values, obj, bright=0.75, dark=0.2):
+		"""Convex edges are bright, and grooves are dark."""
+		found = set()
+		for loop, value in zip(obj.data.loops, values):
+			x = round(obj.data.vertices[loop.vertex_index].co.x)
+			found.add(x)
+			if x == 3:
+				self.assertGreater(value, bright)
+			elif x == 7:
+				self.assertLess(value, dark)
+			elif x in {0, 5, 10}:
+				self.assertClose(value, self.FLAT, 0.01)
+		self.assertEqual(found, set(range(len(self.RELIEF))))
+
+	def test_curvature(self):
+		"""The neighbors of each vertex are compared, so it doesn't depend on the UVs."""
+		for with_high in (False, True):
+			for domain in ('CORNER', 'POINT'):
+				for uv in (True, False) if bpy.app.version >= (5, 1) else (True,):
+					with self.subTest(with_high=with_high, domain=domain, uv=uv):
+						self.setUp()
+						tt().bake_cage_extrusion = 1
+						if with_high:
+							objects = [
+								self.strip("thing_low", [0] * len(self.RELIEF), uv=uv),
+								self.strip("thing_high", margin=0.5, smooth=True)]
+						else:
+							objects = [self.strip("thing", uv=uv)]
+						self.add(objects[0], domain=domain)
+						values = self.curvature(*objects, name="target")
+						self.assertRelief(values, objects[0])
+						self.assertTrue(all(abs(color[3] - 0.4) < 1e-6 for color in self.colors(objects[0])))
+
+	def test_curvature_values(self):
+		"""Mean change of the normal along the edges of a vertex, worked out for the ridge and the vertices next to it"""
+		height = self.RELIEF[3]
+		length = math.hypot(1, height)
+		slope = math.atan(height)   # Angle of the faces next to the ridge
+		between = math.sin(slope / 2)   # Normal at the foot of the ridge, which is halfway between flat and the slope
+		up = (between + (1 - math.cos(slope / 2)) * height) / length   # From the ridge to the foot, along the edge
+		# The third edge goes along the ridge, where the normal doesn't change
+		expected = {3: (up + up) / 3, 2: (-between + up) / 3, 1: -between / 3, 7: -(up + up) / 3, 5: 0, 0: 0}
+		ub = sub('utilities.utilities_bake')
+		prefs().bake_32bit_float = '32'
+		try:
+			obj = self.strip("thing")
+			values = self.curvature(obj)
+		finally:
+			prefs().bake_32bit_float = '8'
+		for loop, value in zip(obj.data.loops, values):
+			x = round(obj.data.vertices[loop.vertex_index].co.x)
+			if x in expected:
+				level = ub.increase_contrast(0.5 + expected[x] / 2)
+				self.assertClose(value, float(ub.apply_curvature_curve(level)), 0.002, x)
+
+	def test_curvature_of_transformed_objects(self):
+		"""It is the same as after applying the transformation of the object."""
+		from mathutils import Euler, Matrix
+		turn = Matrix.LocRotScale((3, -2, 5), Euler((0.4, 1.1, -0.7)), None)
+		parent = Matrix.LocRotScale(None, Euler((0, 0.6, 0)), (1, 1, 2))
+		for name, matrix in (
+				('turned', turn), ('small', turn @ Matrix.Scale(0.01, 4)), ('mirrored', turn @ Matrix.Diagonal((-1, 1, 1, 1))),
+				('stretched', turn @ Matrix.Diagonal((0.5, 1, 2, 1))), ('sheared', parent @ turn)):
+			with self.subTest(name=name):
+				results = []
+				for is_applied in (False, True):
+					self.setUp()
+					prefs().bake_32bit_float = '32'
+					obj = self.strip("thing")
+					if is_applied:
+						obj.data.transform(matrix)
+						if matrix.is_negative:
+							obj.data.flip_normals()
+					else:
+						# Two objects, because one can't be sheared
+						empty = bpy.data.objects.new("parent", None)
+						bpy.context.scene.collection.objects.link(empty)
+						obj.parent = empty
+						if name == 'sheared':
+							empty.matrix_world, obj.matrix_basis = parent, turn
+						else:
+							empty.matrix_world = matrix
+						bpy.context.view_layer.update()
+						self.assertLess(max(abs(a - b) for x, y in zip(obj.matrix_world, matrix) for a, b in zip(x, y)), 1e-5)
+					try:
+						self.curvature(obj)
+					finally:
+						prefs().bake_32bit_float = '8'
+					by_vertex = {loop.vertex_index: color[0] for loop, color in zip(obj.data.loops, self.colors(obj, "Color"))}
+					results.append([by_vertex[i] for i in sorted(by_vertex)])
+				self.assertClose(results[0], results[1], 0.005)
+				self.assertGreater(max(results[0]) - min(results[0]), 0.5)
+				if name in {'turned', 'small', 'mirrored'}:
+					self.assertGreater(results[0][3], 0.75)
+					self.assertLess(results[0][7], 0.2)
+
+	def test_curvature_of_split_vertices(self):
+		"""Imported meshes can have separate vertices for each face."""
+		results = []
+		for is_split in (False, True):
+			self.setUp()
+			obj = self.strip("thing", is_split=is_split)
+			self.assertEqual(len(obj.data.vertices), 40 if is_split else 22)
+			results.append(self.curvature(obj))
+			self.assertRelief(results[-1], obj)
+		self.assertClose(*results, 0.005)
+
+	def test_curvature_with_modifiers(self):
+		"""Blender bakes the normals of the deformed mesh."""
+		expected = self.curvature(self.strip("thing"))
+		for kind in ('shape key', 'SUBSURF', 'MIRROR', 'MASK'):
+			with self.subTest(kind=kind):
+				self.setUp()
+				obj = self.strip("thing")
+				if kind == 'shape key':
+					obj.shape_key_add(name="Basis")
+					key = obj.shape_key_add(name="Turned")
+					for point in key.data:
+						x, y, z = point.co
+						point.co = z, y, -x
+					key.value = 1
+				else:
+					modifier = obj.modifiers.new("m", kind)
+				if kind == 'MASK':
+					# Without the vertices at x = 0, the other ones have different numbers
+					obj.vertex_groups.new(name="g").add([0, len(self.RELIEF)], 1, 'ADD')
+					modifier.vertex_group, modifier.invert_vertex_group = "g", True
+				values = self.curvature(obj)
+				if kind == 'shape key':
+					self.assertClose(values, expected, 0.005)
+				elif kind == 'MASK':
+					# Before 5.3, Blender also stores values for the removed face, which change its neighbors
+					self.assertClose(values[12:], expected[12:], 0.005)
+				else:
+					self.assertEqual(len(values), len(expected))
+					self.assertGreater(max(values), 0.6)
+					self.assertLess(min(values), 0.3)
+
+	def test_curvature_where_nothing_is_found(self):
+		"""It is flat there, also with a custom background, like in an image."""
+		for custom in (False, True):
+			with self.subTest(custom=custom):
+				self.setUp()
+				tt().bake_cage_extrusion = 1
+				low = self.strip("thing_low", [0] * len(self.RELIEF))
+				prefs().bool_bake_back_color = 'CUSTOM' if custom else 'DEFAULT'
+				tt().bake_back_color = 0.9, 0.9, 0.9, 1
+				try:
+					values = self.curvature(low, self.strip("thing_high", self.RELIEF[:6], margin=0.5, smooth=True))
+				finally:
+					prefs().bool_bake_back_color = 'DEFAULT'
+				for loop, value in zip(low.data.loops, values):
+					x = round(low.data.vertices[loop.vertex_index].co.x)
+					if x == 3:
+						self.assertGreater(value, 0.75)
+					elif x > 5:
+						self.assertClose(value, self.FLAT, 0.005)
+
+	def test_curvature_strength(self):
+		"""High values don't leave the range, not even where the contrast makes them grow."""
+		obj = self.strip("thing", [height / 5 for height in self.RELIEF])
+		previous = None
+		for strength in (1, 4, 64):
+			with self.subTest(strength=strength):
+				tt().bake_curvature_size = strength
+				values = self.curvature(obj)
+				self.assertTrue(all(0 <= value <= 1 for value in values))
+				by_x = {round(obj.data.vertices[loop.vertex_index].co.x): value for loop, value in zip(obj.data.loops, values)}
+				self.assertClose([by_x[0], by_x[5], by_x[10]], [self.FLAT] * 3, 0.01)
+				if previous:
+					self.assertGreater(by_x[3], previous[3])
+					self.assertLess(by_x[7], previous[7])
+				previous = by_x
+		self.assertGreater(previous[3], 0.99)
+		self.assertLess(previous[7], 0.01)
+
+	def test_curvature_ignores_swizzle(self):
+		for swizzle in ('Y+', 'Y-'):
+			with self.subTest(swizzle=swizzle):
+				self.setUp()
+				obj = self.strip("thing")
+				prefs().swizzle_y_coordinate = swizzle
+				try:
+					self.assertRelief(self.curvature(obj), obj)
+				finally:
+					prefs().swizzle_y_coordinate = 'Y+'
+
+	def test_curvature_in_a_channel(self):
+		obj = self.strip("thing")
+		self.add(obj)
+		self.assertRelief(self.curvature(obj, channel='G', name="target"), obj)
+		for color in self.colors(obj):
+			self.assertClose((color[0], color[2], color[3]), (0.1, 0.3, 0.4), 1e-6)
+
+		self.add(obj, "packed")
+		obj.data.materials.append(new_material("m", Metallic=0.75))
+		self.bake_all({'R': 'metallic', 'A': 'curvature'}, obj)
+		colors = self.colors(obj, "packed")
+		self.assertRelief([color[3] for color in colors], obj)
+		self.assertColors([color[:3] for color in colors], (0.75, 0.2, 0.3))
+
+	def test_curvature_with_floaters(self):
+		"""They replace the values of the first bake where they are, like in the other modes."""
+		tt().bake_cage_extrusion = 1
+		low = self.strip("thing_low", [0] * len(self.RELIEF))
+		high = self.strip("thing_high", [0] * len(self.RELIEF), margin=0.5, smooth=True)
+		floater = self.strip("thing_float", self.RELIEF[:6], z=0.1, margin=0.5, smooth=True)
+		values = self.curvature(low, high, floater)
+		for loop, value in zip(low.data.loops, values):
+			x = round(low.data.vertices[loop.vertex_index].co.x)
+			if x == 3:
+				self.assertGreater(value, 0.75)
+			elif x > 6:
+				self.assertClose(value, self.FLAT, 0.005)
+
+	def test_curvature_of_loose_geometry(self):
+		"""Vertices without faces have no normal, and are flat."""
+		for domain in ('CORNER', 'POINT'):
+			with self.subTest(domain=domain):
+				self.setUp()
+				obj = self.strip("thing")
+				mesh = obj.data
+				count = len(mesh.vertices)
+				mesh.vertices.add(3)
+				for i in range(3):
+					mesh.vertices[count + i].co = 5, 0, 5 + i
+				mesh.edges.add(2)
+				mesh.edges[-1].vertices = count, count + 1
+				mesh.edges[-2].vertices = 5, count
+				mesh.update()
+				self.add(obj, domain=domain)
+				self.assertRelief(self.curvature(obj, name="target"), obj)
+				if domain == 'POINT':
+					self.assertColors(self.colors(obj)[count:], (*[self.FLAT] * 3, 0.4))
 
 	def test_several_objects(self):
 		"""Each object has its own colors, also when all the sets share one image."""

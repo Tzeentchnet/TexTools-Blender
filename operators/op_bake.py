@@ -192,6 +192,10 @@ def get_mode(bake_mode):
 		return ub.BakeMode(channel='Transmission Weight')
 	if bake_mode in {'roughness', 'glossiness'} and prefs().bool_clean_roughness:
 		return ub.BakeMode(channel='Roughness', invert=modes[bake_mode].invert)
+	if bake_mode == 'curvature' and ub.is_color_target():
+		# There are no pixels to compare. The shape of the low poly counts too, so it can be baked without a high poly.
+		return ub.BakeMode(
+			type='NORMAL', color=modes[bake_mode].color, normal_space='OBJECT', composite_colors=ub.normals_to_vertex_curvature)
 	return modes[bake_mode]
 
 
@@ -255,9 +259,6 @@ def get_bake_error(bake_mode):
 	"""Requirements of the bake mode that are not met by the bake sets"""
 	if not hasattr(bpy.context.scene, 'cycles'):
 		return "Cycles add-on needed"
-
-	if modes[bake_mode].composite and ub.is_color_target():
-		return "This mode needs an image"
 
 	if bake_mode in material_free_modes:
 		return ""
@@ -376,13 +377,14 @@ class BakeImage:
 class BakeColors:
 	"""Color attribute as the target of a bake. Blender bakes into a temporary one, whose colors are added at the end."""
 
-	def __init__(self, mesh, name):
-		self.mesh = mesh
+	def __init__(self, obj, name):
+		self.obj = obj
+		self.mesh = obj.data
 		self.baked = None
 		self.channel = None
-		attributes = mesh.color_attributes
-		domain = attributes[name].domain if name in attributes else 'CORNER'
-		attributes.new(utilities_color.bake_color_layer_name, 'FLOAT_COLOR', domain)
+		attributes = self.mesh.color_attributes
+		self.domain = attributes[name].domain if name in attributes else 'CORNER'
+		attributes.new(utilities_color.bake_color_layer_name, 'FLOAT_COLOR', self.domain)
 		attributes.active_color_name = utilities_color.bake_color_layer_name
 
 
@@ -404,7 +406,15 @@ class BakeColors:
 		baked = self.baked[:, :3]
 		if mode.invert:
 			baked = 1 - baked
-		baked[self.baked[:, 3] == 0] = get_background(mode)[:3]
+		if mode.composite_colors:
+			if self.domain == 'POINT':
+				vertices = np.arange(len(baked))
+			else:
+				vertices = np.empty(len(baked), dtype=np.int32)
+				self.mesh.loops.foreach_get('vertex_index', vertices)
+			baked = mode.composite_colors(self.obj, self.baked, vertices)
+		else:
+			baked[self.baked[:, 3] == 0] = get_background(mode)[:3]
 		self.channel = channel
 		self.baked = baked if channel == 'RGB' else utilities_color.get_brightness(baked)
 
@@ -546,7 +556,7 @@ def bake(sets, bake_mode, channel, size, is_single, sampling_scale, warnings, re
 				if to_colors:
 					# The active attribute may be a temporary one now
 					mesh = obj_low.data
-					target = BakeColors(mesh, ub.get_color_target(mesh, previous_colors[mesh][0]))
+					target = BakeColors(obj_low, ub.get_color_target(mesh, previous_colors[mesh][0]))
 
 				select_objects(obj_low, bset.objects_high)
 				cycles_bake(bake_mode, tt_settings().padding, sampling_scale, len(bset.objects_high) > 0, obj_cage)

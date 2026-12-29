@@ -47,6 +47,7 @@ class BakeMode:
 		engine='CYCLES',
 		params=[],
 		composite=None,
+		composite_colors=None,
 		use_project=False,
 		invert=False,
 		channel=None
@@ -59,6 +60,7 @@ class BakeMode:
 		self.engine = engine            # render engine, by default CYCLES
 		self.params = params            # UI Parameters from scene settings
 		self.composite = composite      # function(image) to process the end result
+		self.composite_colors = composite_colors    # function(obj, colors, vertices), if the target is a color attribute
 		self.use_project = use_project  # Bake projected?
 		self.invert = invert
 		self.channel = channel          # Name of the Principled BSDF input to bake
@@ -396,6 +398,14 @@ def merge_values(values, alpha, kept_values, background=None):
 	np.copyto(values, kept_values, where=(alpha == 0)[..., np.newaxis])
 
 
+def increase_contrast(level):
+	return np.where(level < 0.5, level * (6*level - 2), 1 - (4 - 6*level) * (1 - level))
+
+
+def apply_curvature_curve(level):
+	return np.interp(level, np.linspace(0, 1, len(curvature_curve)), curvature_curve).astype(np.float32)
+
+
 def normal_to_curvature(image):
 	"""Convert a baked tangent space normal map (Y+) into a curvature map"""
 	pixels = get_pixels(image)
@@ -419,19 +429,69 @@ def normal_to_curvature(image):
 		offset = size * distance / 2
 		level = shift(red, offset, 1) - shift(red, -offset, 1)
 		level += shift(green, offset, 0) - shift(green, -offset, 0)
-		level = 0.5 + level / 4
-		# Increase the contrast
-		level = np.where(level < 0.5, level * (6*level - 2), 1 - (4 - 6*level) * (1 - level))
+		level = increase_contrast(0.5 + level / 4)
 		# Gaussian blur
 		weights = np.exp(-4.5 * (np.arange(-2, 3) / 2) ** 2)
 		weights /= weights.sum()
 		for axis in (0, 1):
 			level = sum(float(weight) * shift(level, i - 2, axis) for i, weight in enumerate(weights))
-		level = np.interp(level, np.linspace(0, 1, len(curvature_curve)), curvature_curve).astype(np.float32)
+		level = apply_curvature_curve(level)
 		curvature = level if curvature is None else curvature + (level - curvature) * factor
 
 	pixels[..., :3] = curvature[..., np.newaxis]
 	set_pixels(image, pixels)
+
+
+def normals_to_vertex_curvature(obj, normals, vertices):
+	"""Convert baked object space normals into the curvature at the vertices of a mesh, without depending on its UVs.
+	This is what the function above does with the pixels, but between each vertex and the ones it has an edge with.
+	vertices: index of the vertex that each normal belongs to"""
+	mesh = obj.data
+	to_world = np.array(obj.matrix_world.to_3x3().transposed())
+
+	def get_positions(mesh):
+		positions = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+		mesh.vertices.foreach_get('co', positions)
+		return positions.reshape(-1, 3)
+
+	# The faces can have their own vertices at the same place, for example along the sharp edges of an imported mesh
+	positions = get_positions(mesh)
+	firsts, places = np.unique(positions, axis=0, return_index=True, return_inverse=True)[1:]
+	places = places.ravel()
+	count = len(firsts)
+	# The normals are the ones of the deformed mesh, for example if it is posed. Other modifiers can add vertices.
+	deformed = get_positions(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data)
+	if len(deformed) == len(positions):
+		positions = deformed
+	positions = positions[firsts] @ to_world
+
+	def add_up(indices, values):
+		return np.bincount(indices, values, count)
+
+	# Mean normal of each place. Where the bake has found nothing, the alpha is 0.
+	places_baked = places[vertices]
+	red, green, blue = (normals[:, :3] * 2 - 1).T
+	baked = np.stack((red, -blue, green), axis=1) @ to_world    # See the axes in cycles_bake
+	baked /= np.maximum(np.linalg.norm(baked, axis=1, keepdims=True), 1e-9)
+	mean = np.stack([add_up(places_baked, axis * (normals[:, 3] > 0)) for axis in baked.T], axis=1)
+	length = np.linalg.norm(mean, axis=1, keepdims=True)
+	mean /= np.maximum(length, 1e-9)
+
+	edges = np.empty(len(mesh.edges) * 2, dtype=np.int32)
+	mesh.edges.foreach_get('vertices', edges)
+	edges = np.unique(np.sort(places[edges].reshape(-1, 2), axis=1), axis=0)
+	has_normal = length[:, 0] > 1e-6
+	start, end = edges[(edges[:, 0] != edges[:, 1]) & has_normal[edges].all(axis=1)].T
+
+	# How much the normals open towards the neighbors, or close if the surface is concave
+	directions = positions[end] - positions[start]
+	directions /= np.maximum(np.linalg.norm(directions, axis=1, keepdims=True), 1e-9)
+	slopes = ((mean[end] - mean[start]) * directions).sum(axis=1)
+	slopes = add_up(start, slopes) + add_up(end, slopes)
+	slopes /= np.maximum(add_up(start, None) + add_up(end, None), 1)
+
+	level = increase_contrast(np.clip(0.5 + slopes / 2 * tt_settings().bake_curvature_size, 0, 1))
+	return np.repeat(apply_curvature_curve(level)[places_baked, np.newaxis], 3, axis=1)
 
 
 
