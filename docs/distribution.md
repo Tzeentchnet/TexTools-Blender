@@ -15,7 +15,7 @@ The commands below are for PowerShell and run from the repository root. They exp
 1. Update `version` in `blender_manifest.toml`.
 2. Confirm that `blender_version_min` is correct, and that the README and the manual mention the same version.
 3. Keep the extension ID `textools`, unless you want a separate extension.
-4. Confirm that everything under `assets/` and `vendor/` is needed and may be distributed.
+4. Confirm that everything under `assets/` is needed and may be distributed.
 5. If operators or panels changed, update `docs/manual.md` and its images in `docs/ui/`. The [screenshot scripts](screenshots/README.md) make the images.
 
 ## Run The Tests
@@ -52,7 +52,7 @@ Blender names the file after the ID and the version in the manifest, `dist/texto
 
 ## Package Contents
 
-The zip contains `blender_manifest.toml`, `__init__.py`, `settings.py`, `operators/`, `utilities/`, `assets/`, `vendor/`, `LICENSE.txt`, and `README.md`.
+The zip contains `blender_manifest.toml`, `__init__.py`, `settings.py`, `operators/`, `utilities/`, `assets/`, `LICENSE.txt`, and `README.md`.
 
 `paths_exclude_pattern` in `blender_manifest.toml` leaves out `docs/`, `tests/`, `dist/`, `todo.md`, `__pycache__/`, zip files in the root, and hidden files. If you add a file or folder that users don't need, add it there too.
 

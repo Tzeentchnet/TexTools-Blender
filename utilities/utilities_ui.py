@@ -1,10 +1,10 @@
 import bpy
+import bpy.utils.previews
 import os
 
 from . import utilities_bake
 from . import paths
 from ..operators import op_bake
-from ..vendor.t3dn_bip import previews
 from ..settings import tt_settings, prefs
 
 from bpy.props import StringProperty
@@ -42,14 +42,18 @@ size_textures = [
 ]
 
 # Preview collections created in the register function.
-preview_icons: 'previews.ImagePreviewCollection | None' = None
-thumbnail_previews: 'previews.ImagePreviewCollection | None' = None
+preview_icons: 'bpy.utils.previews.ImagePreviewCollection | None' = None
+thumbnail_previews: 'bpy.utils.previews.ImagePreviewCollection | None' = None
 
 
-def icon_register(fileName):
-	name = fileName.split('.')[0]  # Don't include file extension
-	icons_location = paths.ICONS_BIP_ROOT
-	preview_icons.load_safe(name, os.path.join(icons_location, fileName), 'IMAGE')
+def load_previews(folder):
+	"""Returns the PNG images of a folder by their name. Blender reads each one when it's drawn for the first time."""
+	previews = bpy.utils.previews.new()
+	for file in os.listdir(folder):
+		name, extension = os.path.splitext(file)
+		if extension == '.png':
+			previews.load(name, os.path.join(folder, file), 'IMAGE')
+	return previews
 
 
 def icon_get(name):
@@ -57,18 +61,11 @@ def icon_get(name):
 
 
 def generate_bake_mode_previews():
-	image_location = paths.BAKE_MODE_PREVIEWS_ROOT
-	enum_items = []
-	
-	# Generate the thumbnails
-	for i, image in enumerate(os.listdir(image_location)):
-		mode = image[0:-4]
-		if mode in op_bake.modes:
-			filepath = os.path.join(image_location, image)
-			thumb = thumbnail_previews.load_safe(filepath, filepath, 'IMAGE')
-			enum_items.append((image, mode, "", thumb.icon_id, i))
-	
-	return enum_items
+	# Scenes store the number of the mode, so it can't change: "displacement" keeps its place, although it isn't available.
+	# The identifiers end in ".bip" since the images had that format. Scripts can depend on them.
+	return [
+		(f"{mode}.bip", mode, "", thumbnail_previews[mode].icon_id, i)
+		for i, mode in enumerate(sorted({*op_bake.modes, "displacement"})) if mode in op_bake.modes]
 
 
 def GetContextView3D():
@@ -145,8 +142,8 @@ def on_bakemode_set(self, context):
 
 def register():
 	global preview_icons, thumbnail_previews
-	preview_icons = previews.new(max_size=(32, 32))
-	thumbnail_previews = previews.new(max_size=(128, 128))
+	preview_icons = load_previews(paths.ICONS_ROOT)
+	thumbnail_previews = load_previews(paths.BAKE_MODE_PREVIEWS_ROOT)
 
 	# This is an EnumProperty for storing all images
 	# You really can save it anywhere in bpy.types.*  Just make sure the location makes sense
@@ -162,6 +159,6 @@ def unregister():
 	del bpy.types.Scene.TT_bake_mode	# Its items refer to the thumbnails
 	for collection in (thumbnail_previews, preview_icons):
 		if collection is not None:
-			previews.remove(collection)
+			bpy.utils.previews.remove(collection)
 	preview_icons = thumbnail_previews = None
 

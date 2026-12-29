@@ -26,7 +26,6 @@ This repository root is the Blender extension root. The extension manifest and r
 - `operators/` contains TexTools operator modules.
 - `utilities/` contains shared utility modules and path helpers.
 - `assets/` contains icons, thumbnails, and bundled `.blend` resources.
-- `vendor/` contains bundled Python dependencies used by the extension.
 - `docs/` contains the documentation, `docs/ui/` its images, and [`docs/screenshots/`](docs/screenshots/README.md) the scripts that make them. They aren't included in the extension package.
 - `tests/` contains the automated tests, which aren't included in the extension package either.
 

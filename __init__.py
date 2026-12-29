@@ -1673,78 +1673,8 @@ def register():
 	bpy.types.Scene.texToolsSettings = PointerProperty(type=TexToolsSettings)
 	bpy.types.Object.TT_CM_Scale = bpy.props.FloatProperty(name="Tiling", description="Checker Map scale for the Active Object", default=1, min=0.0001, max=1000)
 
-	# GUI Utilities
+	# Icons and bake modes
 	utilities_ui.register()
-
-	# Register Icons
-	icons = [
-		"bake_anti_alias.bip", 
-		"bake_color_space.bip", 
-		"bake_obj_cage.bip", 
-		"bake_obj_float.bip", 
-		"bake_obj_high.bip", 
-		"bake_obj_low.bip", 
-		"op_align_bottom.bip", 
-		"op_align_topleft.bip", 
-		"op_align_left.bip", 
-		"op_align_bottomleft.bip", 
-		"op_align_topright.bip", 
-		"op_align_right.bip", 
-		"op_align_bottomright.bip", 
-		"op_align_top.bip",
-		"op_align_horizontal.bip",
-		"op_align_vertical.bip",
-		"op_align_center.bip",		 
-		"op_bake.bip", 
-		"op_bake_explode.bip", 
-		"op_color_convert_texture.bip", 
-		"op_color_convert_vertex_colors.bip", 
-		"op_color_from_directions.bip", 
-		"op_color_from_elements.bip", 
-		"op_color_from_materials.bip", 
-		"op_extend_canvas_open.bip",
-		"op_extend_canvas_TL_active.bip",
-		"op_extend_canvas_TR_active.bip",
-		"op_extend_canvas_BL_active.bip",
-		"op_extend_canvas_BR_active.bip",
-		"op_island_align_edge.bip", 
-		"op_island_align_sort_h.bip", 
-		"op_island_align_sort_v.bip", 
-		"op_island_align_world.bip", 
-		"op_island_mirror_H.bip", 
-		"op_island_mirror_V.bip", 
-		"op_island_rotate_90_left.bip", 
-		"op_island_rotate_90_right.bip", 
-		"op_island_straighten_edge_loops.bip", 
-		"op_meshtex_create.bip",
-		"op_meshtex_pattern.bip",
-		"op_meshtex_trim.bip",
-		"op_meshtex_trim_collapse.bip", 
-		"op_meshtex_wrap.bip",
-		"op_island_centralize.bip",
-		"op_randomize.bip",
-		"op_rectify.bip", 
-		"op_relax.bip", 
-		"op_select_islands_flipped.bip", 
-		"op_select_zero.bip", 
-		"op_select_islands_identical.bip", 
-		"op_select_islands_outline.bip", 
-		"op_select_islands_overlap.bip", 
-		"op_smoothing_uv_islands.bip", 
-		"op_texel_checker_map.bip", 
-		"op_texture_preview.bip", 
-		"op_texture_reload_all.bip",
-		"op_texture_save.bip",
-		"op_texture_open.bip",
-		"op_unwrap_faces_iron.bip", 
-		"op_unwrap_edge_peel.bip", 
-		"op_uv_crop.bip", 
-		"op_uv_fill.bip", 
-		"op_uv_unwrap.bip",
-		"texel_density.bip"
-	]
-	for icon in icons:
-		utilities_ui.icon_register(icon)
 
 	bpy.types.IMAGE_MT_uvs.append(menu_IMAGE_uvs)
 	bpy.types.IMAGE_MT_select.append(menu_IMAGE_select)

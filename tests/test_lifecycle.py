@@ -3,6 +3,18 @@ import warnings
 
 from harness import *
 
+# Number of each bake mode in saved files
+NUMBERS = {
+	'alpha': 0, 'anisotropic': 1, 'anisotropic_rotation': 2, 'ao': 3, 'base_color': 4, 'bevel_mask': 5,
+	'cavity': 6, 'clearcoat': 7, 'clearcoat_roughness': 8, 'combined': 9, 'curvature': 10, 'diffuse': 11,
+	'dust': 13, 'emission': 14, 'emission_strength': 15, 'environment': 16, 'glossiness': 17, 'id_element': 18,
+	'id_material': 19, 'metallic': 20, 'normal_object': 21, 'normal_object_bevel': 22, 'normal_tangent': 23,
+	'normal_tangent_bevel': 24, 'paint_base': 25, 'position': 26, 'roughness': 27, 'selection': 28,
+	'shadow': 29, 'sheen': 30, 'sheen_tint': 31, 'specular': 32, 'specular_tint': 33, 'sss_color': 34,
+	'sss_strength': 35, 'thickness': 36, 'transmission': 37, 'transmission_roughness': 38, 'uv': 39,
+	'wireframe': 40,
+}
+
 
 class Lifecycle(TestCase):
 	def test_operators_registered(self):
@@ -39,12 +51,22 @@ class Lifecycle(TestCase):
 		used = set(re.findall(r"icon_get\([\"'](\w+)[\"']\)", source))
 		self.assertGreater(len(used), 50)
 		self.assertEqual(used - set(icons.preview_icons), set())
+		for name, preview in icons.preview_icons.items():
+			self.assertEqual(tuple(preview.image_size), (32, 32), name)
+			self.assertTrue(any(preview.image_pixels), name)
 
-	def test_bake_mode_thumbnails(self):
-		bake = sub('operators.op_bake')
-		items = {i[1] for i in sub('utilities.utilities_ui').generate_bake_mode_previews()}
-		self.assertEqual(items - set(bake.modes), set())
-		self.assertIn('normal_tangent', items)
+	def test_bake_modes(self):
+		modes = sub('operators.op_bake').modes
+		thumbnails = sub('utilities.utilities_ui').thumbnail_previews
+		items = {i.name: i for i in bpy.types.Scene.bl_rna.properties['TT_bake_mode'].enum_items}
+		self.assertEqual(set(items), set(modes))
+		for mode, item in items.items():
+			self.assertEqual(item.identifier, mode + '.bip')
+			self.assertEqual(item.icon, 'NONE')
+			self.assertEqual(tuple(thumbnails[mode].image_size), (128, 128), mode)
+			self.assertTrue(any(thumbnails[mode].image_pixels), mode)
+		# Blender files store these numbers
+		self.assertEqual({mode: items[mode].value for mode in NUMBERS}, NUMBERS)
 
 	def test_poll_without_area(self):
 		"""Polls run without an editor when called from timers and command line scripts."""
