@@ -68,6 +68,27 @@ material_free_modes = {'ao', 'normal_tangent', 'normal_object', 'curvature', 'en
 # Types of bake whose alpha is the one of the material. In the other ones, it tells which pixels or corners were baked.
 material_alpha_types = {'COMBINED', 'DIFFUSE', 'TRANSMISSION'}
 
+# Columns in the lists of modes
+mode_groups = {
+	"Surface": (
+		'normal_tangent', 'normal_object', 'normal_tangent_bevel', 'normal_object_bevel', 'curvature', 'bevel_mask', 'ao', 'thickness',
+		'cavity', 'dust', 'paint_base', 'position', 'wireframe', 'id_element', 'id_material', 'selection', 'uv', 'color_attribute'),
+	"Material": (
+		'base_color', 'metallic', 'specular', 'specular_tint', 'anisotropic', 'anisotropic_rotation', 'sheen', 'sheen_tint', 'clearcoat',
+		'clearcoat_roughness', 'clearcoat_tint', 'sss_color', 'sss_strength', 'transmission_roughness', 'emission_strength', 'alpha'),
+	"Render": ('combined', 'diffuse', 'roughness', 'glossiness', 'emission', 'transmission', 'environment', 'shadow'),
+}
+mode_names = {
+	'normal_tangent': "Tangent Normal", 'normal_object': "Object Normal", 'normal_tangent_bevel': "Tangent Bevel",
+	'normal_object_bevel': "Object Bevel", 'ao': "AO", 'id_element': "Element ID", 'id_material': "Material ID",
+	'selection': "Face Selection", 'uv': "UV", 'anisotropic_rotation': "Anisotropic Rot", 'clearcoat_roughness': "Clearcoat Rough",
+	'sss_color': "SSS Color", 'sss_strength': "SSS Strength", 'transmission_roughness': "Transm Rough", 'emission_strength': "Emission Power",
+}
+
+# Modes whose three channels are different values, so that their brightness can't be used as a mask
+color_only_modes = {
+	'normal_tangent', 'normal_object', 'normal_tangent_bevel', 'normal_object_bevel', 'position', 'id_element', 'id_material', 'uv'}
+
 # Takes the place of the bake mode in the name of an image that several modes share
 packed_suffix = 'packed'
 
@@ -84,11 +105,11 @@ class op(bpy.types.Operator):
 		if len(settings.sets) == 0 or bake_mode not in modes:
 			return False
 		try:
-			settings.bake_error = get_bake_error(bake_mode)
+			settings.bake_error = get_passes_error(bake_mode)
 		except ReferenceError:  # Some objects have been removed since the sets were defined
 			if not ub.validate_sets():
 				return False
-			settings.bake_error = get_bake_error(bake_mode)
+			settings.bake_error = get_passes_error(bake_mode)
 		return settings.bake_error == ""
 
 
@@ -113,6 +134,8 @@ class op(bpy.types.Operator):
 		ub.store_bake_settings()
 
 		warnings = []
+		passes = get_passes(bake_mode)
+		place = ""
 		try:
 			# Disable edit mode
 			if pre_selection_mode != 'OBJECT':
@@ -120,21 +143,28 @@ class op(bpy.types.Operator):
 
 			if prefs().bake_device != 'DEFAULT':
 				bpy.context.scene.cycles.device = prefs().bake_device
-			bpy.context.scene.render.engine = modes[bake_mode].engine  # Switch render engine
 			# Disable denoising until it is properly implemented for baking
 			bpy.context.scene.cycles.use_denoising = False
 
-			bake(
-				sets=sets,
-				bake_mode=bake_mode,
-				size=tuple(tt_settings().size),
-				is_single=tt_settings().bake_force == "Single",
-				sampling_scale=int(tt_settings().bake_sampling),
-				warnings=warnings
-			)
+			results = {}
+			for i, (channel, pass_mode) in enumerate(passes):
+				if len(passes) > 1:
+					place = f" in {channel}"
+				bpy.context.scene.render.engine = modes[pass_mode].engine  # Switch render engine
+				bake(
+					sets=sets,
+					bake_mode=pass_mode,
+					channel=channel,
+					size=tuple(tt_settings().size),
+					is_single=tt_settings().bake_force == "Single",
+					sampling_scale=int(tt_settings().bake_sampling),
+					warnings=warnings,
+					results=results,
+					is_last=i == len(passes) - 1
+				)
 
 		except RuntimeError as error:  # Reported by the Blender operators
-			self.report({'ERROR'}, f"Baking failed: {str(error).strip()}")
+			self.report({'ERROR'}, f"Baking failed{place}: {str(error).strip()}")
 			return {'CANCELLED'}
 
 		finally:
@@ -165,6 +195,25 @@ def get_mode(bake_mode):
 	return modes[bake_mode]
 
 
+def get_channels():
+	"""Channels that can have a bake mode of their own. A mode for RGB takes the place of the ones for R, G, and B."""
+	return ('RGB', 'A') if tt_settings().bake_mode_rgb != 'NONE' else ('RGB', 'R', 'G', 'B', 'A')
+
+
+def get_passes(bake_mode):
+	"""Channel and mode of each bake that has to be done. Without a channel, the image isn't shared by several modes."""
+	if not tt_settings().bake_pack and not ub.is_color_target():
+		return [(None, bake_mode)]
+	if tt_settings().bake_channel != 'ALL':
+		return [(tt_settings().bake_channel, bake_mode)]
+	passes = [(channel, getattr(tt_settings(), f"bake_mode_{channel.lower()}")) for channel in get_channels()]
+	return [(channel, mode) for channel, mode in passes if mode != 'NONE']
+
+
+def get_mode_name(bake_mode):
+	return mode_names.get(bake_mode, bake_mode.replace('_', ' ').title())
+
+
 def split_image_name(name):
 	"""Name of the set and bake mode, or suffix, of a baked image. It can end in the extension of its file, or a number."""
 	stem = re.sub(r'(\.([A-Za-z0-9]+|<UDIM>))+$', '', name)
@@ -190,6 +239,16 @@ def get_image_names(sets, bake_mode):
 			others = (other.name for other in bpy.data.images if other.name.startswith(name))
 			return [next((other for other in others if split_image_name(other) == (set_name, suffix)), name)]
 	return names[:1]
+
+
+def get_passes_error(bake_mode):
+	"""Requirements of the first bake that can't be done"""
+	passes = get_passes(bake_mode)
+	for channel, mode in passes:
+		error = get_bake_error(mode)
+		if error:
+			return f"{channel}: {error}" if len(passes) > 1 else error
+	return "" if passes else "Choose a mode for a channel"
 
 
 def get_bake_error(bake_mode):
@@ -247,7 +306,7 @@ class BakeImage:
 		self.is_finished = False
 
 
-	def merge(self, mode):
+	def merge(self, mode, is_last):
 		"""Add the finished bake to the pixels and the channels of the previous image that have to stay the same"""
 		pixels = ub.get_pixels(self.image)
 		# A pixel comes from up to 4 x 4 samples. Blender isn't exact when it reduces them, so round to a number of samples.
@@ -270,6 +329,10 @@ class BakeImage:
 		if not self.channel:
 			result[..., 3] = alpha + (1 - alpha) * result[..., 3]
 
+		if not is_last:
+			# The bakes for the other channels continue with them
+			self.previous_pixels = result
+			return
 		if self.color_space and self.color_space != self.image.colorspace_settings.name:
 			# This resets the pixels and the size of the image
 			self.image.colorspace_settings.name = self.color_space
@@ -315,8 +378,8 @@ class BakeColors:
 
 	def __init__(self, mesh, name):
 		self.mesh = mesh
-		self.name = name
 		self.baked = None
+		self.channel = None
 		attributes = mesh.color_attributes
 		domain = attributes[name].domain if name in attributes else 'CORNER'
 		attributes.new(utilities_color.bake_color_layer_name, 'FLOAT_COLOR', domain)
@@ -334,7 +397,7 @@ class BakeColors:
 
 
 	def finish(self, mode, channel):
-		"""Write the chosen channel into the target, which is created if there isn't one. Returns its name."""
+		"""Remove the temporary attribute, and keep the values for the chosen channel"""
 		attributes = self.mesh.color_attributes
 		attributes.remove(attributes[utilities_color.bake_color_layer_name])
 
@@ -342,25 +405,33 @@ class BakeColors:
 		if mode.invert:
 			baked = 1 - baked
 		baked[self.baked[:, 3] == 0] = get_background(mode)[:3]
+		self.channel = channel
+		self.baked = baked if channel == 'RGB' else utilities_color.get_brightness(baked)
 
-		if self.name in attributes:
-			colors = utilities_color.get_colors(attributes[self.name])
+
+	def write(self, name):
+		"""Add the values to a color attribute, which is created if it doesn't exist. Returns its name."""
+		attributes = self.mesh.color_attributes
+		if name in attributes:
+			colors = utilities_color.get_colors(attributes[name])
 		else:
 			data_type = 'FLOAT_COLOR' if prefs().bake_32bit_float == '32' else 'BYTE_COLOR'
-			self.name = attributes.new(self.name, data_type, 'CORNER').name
-			colors = np.zeros((len(baked), 4), dtype=np.float32)
+			name = attributes.new(name, data_type, 'CORNER').name
+			colors = np.zeros((len(self.baked), 4), dtype=np.float32)
 			colors[:, 3] = 1
-		if channel == 'RGB':
-			colors[:, :3] = baked
+		if self.channel == 'RGB':
+			colors[:, :3] = self.baked
 		else:
-			colors[:, 'RGBA'.index(channel)] = utilities_color.get_brightness(baked)
-		attributes[self.name].data.foreach_set('color', colors.ravel())
+			colors[:, 'RGBA'.index(self.channel)] = self.baked
+		attributes[name].data.foreach_set('color', colors.ravel())
 		self.mesh.update()
-		return self.name
+		return name
 
 
-def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
-	print(f"Bake '{bake_mode}'")
+def bake(sets, bake_mode, channel, size, is_single, sampling_scale, warnings, results, is_last):
+	"""Bake a mode, into a channel if there is one. The results aren't used until the last one of several bakes has finished:
+	they have a target for each image name, or a list of them for each mesh with colors."""
+	print(f"Bake '{bake_mode}'" + (f" into {channel}" if channel else ""))
 
 	mode = get_mode(bake_mode)
 	to_colors = ub.is_color_target()
@@ -393,7 +464,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 	for name, image_tiles in zip(names, () if to_colors else tiles):
 		previous_image = bpy.data.images.get(name)
 		if image_tiles or previous_image and previous_image.source == 'TILED':
-			if tt_settings().bake_pack:
+			if channel:
 				raise RuntimeError("UDIM Tiles can't share an image, turn off Pack Channels")
 			if previous_image and not bpy.context.scene.render.bake.use_clear:
 				raise RuntimeError(f"UDIM Tiles can't be kept, turn on Clear Image to replace '{name}'")
@@ -452,7 +523,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 		for s, bset in enumerate(sets):
 			# Setup the image to bake on. In Single mode, bake every set into the same texture
 			if not to_colors and (s == 0 or not is_single):
-				target = setup_image(warnings, mode, names[s], size, sampling_scale, tiles[s])
+				target = setup_image(warnings, mode, names[s], size, sampling_scale, tiles[s], channel, results.get(names[s]))
 				images.append(target)
 				if target.previous and materials.replace_image(target.previous, target.copy):
 					warnings.append("Possible Circular Dependency: a previously baked image may have affected the new bake")
@@ -475,8 +546,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 				if to_colors:
 					# The active attribute may be a temporary one now
 					mesh = obj_low.data
-					active_name, default_name = previous_colors[mesh]
-					target = BakeColors(mesh, ub.get_color_target(mesh, active_name))
+					target = BakeColors(mesh, ub.get_color_target(mesh, previous_colors[mesh][0]))
 
 				select_objects(obj_low, bset.objects_high)
 				cycles_bake(bake_mode, tt_settings().padding, sampling_scale, len(bset.objects_high) > 0, obj_cage)
@@ -491,8 +561,8 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 						target.collect(mode)
 
 				if to_colors:
-					name = target.finish(mode, tt_settings().bake_channel)
-					previous_colors[mesh] = name, default_name if default_name in mesh.color_attributes else name
+					target.finish(mode, channel)
+					results.setdefault(mesh, []).append(target)
 
 			if to_colors:
 				continue
@@ -508,9 +578,17 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 						target.image.scale(*target.size, tile_index=i)
 				if mode.composite:
 					mode.composite(target.image)
-				if target.is_kept or target.channel:
-					target.merge(mode)
-				target.is_finished = True
+				if target.is_kept or channel:
+					target.merge(mode, is_last)
+				target.is_finished = is_last
+				results[target.name] = target
+
+		if to_colors and is_last:
+			for mesh, targets in results.items():
+				for target in targets:
+					active_name, default_name = previous_colors[mesh]
+					name = target.write(ub.get_color_target(mesh, active_name))
+					previous_colors[mesh] = name, default_name if default_name in mesh.color_attributes else name
 
 	finally:
 		# Restore the objects whether or not there is a problem during the baking
@@ -562,7 +640,8 @@ def get_background(mode):
 	return mode.color
 
 
-def setup_image(warnings, mode, name, size, sampling_scale, tiles):
+def setup_image(warnings, mode, name, size, sampling_scale, tiles, channel=None, earlier=None):
+	"""earlier: target of the previous bake, if there are several ones for the channels of the same image"""
 	color = background = get_background(mode)
 	if mode.invert:
 		# The background is going to be inverted too with the finished image
@@ -575,7 +654,6 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 	}
 	data_spaces = 'Non-Color', alternatives['Non-Color']
 
-	channel = tt_settings().bake_channel if tt_settings().bake_pack else None
 	is_data = channel in {'R', 'G', 'B', 'A'}   # A single channel stores the values as they are
 	previous_image = bpy.data.images.get(name)
 	is_file = bool(
@@ -587,12 +665,13 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 		is_float_32 = is_float_32 or is_file
 	if previous_image and previous_image.source == 'FILE' and (channel or not bpy.context.scene.render.bake.use_clear):
 		is_internal = previous_image.packed_file is not None
-		if previous_image.is_float and ub.is_saved(previous_image):
+		if previous_image.is_float and not earlier and ub.is_saved(previous_image):
 			ub.load_values(previous_image)
 		is_file = is_file or is_internal
 	has_pixels = bool(previous_image and 0 not in previous_image.size)
 	is_kept = has_pixels and not bpy.context.scene.render.bake.use_clear
-	is_shared = has_pixels and bool(channel)
+	# Bakes for all the channels don't need the previous ones, so the image can have another size and depth
+	is_shared = has_pixels and bool(channel) and tt_settings().bake_channel != 'ALL'
 	previous_space = None
 	if is_kept:
 		# The image is baked apart, and the alpha tells which pixels have to replace those of the previous one
@@ -611,11 +690,13 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 				name, "has other channels" if is_shared else "isn't cleared", *previous_size,
 				32 if previous_image.is_float else 8, f", {previous_space}" if previous_space else ""))
 		size, is_float_32 = previous_size, previous_image.is_float
+	if earlier:
+		previous_space = earlier.color_space
 	width, height = (sampling_scale * length for length in size)
 
 	keep_file = is_file and previous_image.is_float == is_float_32
-	# The result is going to be mixed with the linear values of the file
-	is_linear = keep_file and is_float_32 and (is_kept or is_shared)
+	# The result is going to take the place of the linear values of the file
+	is_linear = keep_file and is_float_32 and (is_kept or bool(channel))
 
 	def choose_color_space(image, names):
 		for name in names:
@@ -690,7 +771,9 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 		target.color_space = color_space
 		target.is_kept = is_kept
 		target.background = background
-		if is_kept or is_shared:
+		if earlier:
+			target.previous_pixels = earlier.previous_pixels
+		elif is_kept or is_shared:
 			with ub.exact_values(previous_image):
 				target.previous_pixels = ub.get_pixels(previous_image)
 

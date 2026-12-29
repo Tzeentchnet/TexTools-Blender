@@ -61,13 +61,29 @@ def icon_get(name):
 	return preview_icons[name].icon_id
 
 
-def generate_bake_mode_previews():
+def get_mode_numbers():
 	# Scenes store the number of the mode, so it can't change: "displacement" keeps its place, although it isn't available,
 	# and new modes have to be added at the end of this list.
 	added = ["clearcoat_tint", "color_attribute"]
-	numbers = {mode: i for i, mode in enumerate(sorted({*op_bake.modes, "displacement"}.difference(added)) + added)}
+	return {mode: i for i, mode in enumerate(sorted({*op_bake.modes, "displacement"}.difference(added)) + added)}
+
+
+def generate_bake_mode_previews():
+	numbers = get_mode_numbers()
 	# The identifiers end in ".bip" since the images had that format. Scripts can depend on them.
 	return [(f"{mode}.bip", mode, "", thumbnail_previews[mode].icon_id, numbers[mode]) for mode in sorted(op_bake.modes)]
+
+
+def get_channel_modes(channel):
+	"""Items of the list of modes for a channel, in columns with a heading. The names are the ones in the thumbnails."""
+	numbers = get_mode_numbers()
+	items = [('NONE', "None", "Don't bake this channel. If the image is cleared, it becomes black, or white in the alpha", 0, 0)]
+	for heading, modes in op_bake.mode_groups.items():
+		# The brightness of the other ones has no meaning
+		modes = [mode for mode in modes if channel == 'RGB' or mode not in op_bake.color_only_modes]
+		items.append(('', heading, "", 0, 0))
+		items.extend((mode, op_bake.get_mode_name(mode), "", 0, numbers[mode] + 1) for mode in modes)
+	return items
 
 
 def GetContextView3D():
@@ -127,16 +143,30 @@ def set_bake_color_space_int(bake_mode):
 	raise NotImplementedError(f'{bake_mode=} is an invalid keyword argument for set_bake_color_space_int()')
 
 
+def get_color_mode():
+	"""The bake mode whose result needs a color space"""
+	if tt_settings().bake_pack and tt_settings().bake_channel == 'ALL' and tt_settings().bake_mode_rgb != 'NONE':
+		return tt_settings().bake_mode_rgb
+	return get_bake_mode()
+
+
+def reset_color_space():
+	"""Choose the default color space of the bake mode"""
+	bake_mode = get_color_mode()
+	color_spaces = 'sRGB', 'Non-Color', 'Utility - sRGB - Texture', 'Utility - Linear - sRGB'
+	tt_settings().bake_color_space = color_spaces[set_bake_color_space_int(bake_mode)]
+	tt_settings().bake_color_mode = bake_mode
+
+
+def on_channel_set(self, context):
+	"""Another mode may give the color now. If it's still the same one, keep the color space that the user has chosen."""
+	if (tt_settings().bake_color_mode or get_bake_mode()) != get_color_mode():
+		reset_color_space()
+
+
 def on_bakemode_set(self, context):
 	bake_mode = get_bake_mode()
-	if set_bake_color_space_int(bake_mode) == 1:
-		tt_settings().bake_color_space = 'Non-Color'
-	elif set_bake_color_space_int(bake_mode) == 0:
-		tt_settings().bake_color_space = 'sRGB'
-	elif set_bake_color_space_int(bake_mode) == 3:
-		tt_settings().bake_color_space = 'Utility - Linear - sRGB'
-	else:
-		tt_settings().bake_color_space = 'Utility - sRGB - Texture'
+	reset_color_space()
 	utilities_bake.on_select_bake_mode(bake_mode, op_bake.get_image_names(settings.sets, bake_mode))
 
 

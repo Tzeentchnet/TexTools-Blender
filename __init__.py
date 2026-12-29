@@ -93,14 +93,7 @@ def on_bake_def_back_color_set(self, context):
 
 
 def on_bake_color_space_set(self, context):
-	if utilities_ui.set_bake_color_space_int(utilities_ui.get_bake_mode()) == 1:
-		tt_settings().bake_color_space = 'Non-Color'
-	elif utilities_ui.set_bake_color_space_int(utilities_ui.get_bake_mode()) == 0:
-		tt_settings().bake_color_space = 'sRGB'
-	elif utilities_ui.set_bake_color_space_int(utilities_ui.get_bake_mode()) == 3:
-		tt_settings().bake_color_space = 'Utility - Linear - sRGB'
-	else:
-		tt_settings().bake_color_space = 'Utility - sRGB - Texture'
+	utilities_ui.reset_color_space()
 
 
 class Panel_Preferences(AddonPreferences):
@@ -482,7 +475,7 @@ class TexToolsSettings(PropertyGroup):
 			self["bake_back_color"] = value
 
 	def get_bake_color_space(self):
-		return self.get("bake_color_space", utilities_ui.set_bake_color_space_int(utilities_ui.get_bake_mode()))
+		return self.get("bake_color_space", utilities_ui.set_bake_color_space_int(utilities_ui.get_color_mode()))
 
 	def set_bake_color_space(self, value):
 		if value is not None:
@@ -602,15 +595,32 @@ class TexToolsSettings(PropertyGroup):
 	bake_pack : BoolProperty(
 		name="Pack Channels",
 		description="Bake into one image that several bake modes share, and choose the channel for each of them",
-		default=False
+		default=False,
+		update = utilities_ui.on_channel_set
 	)
 	bake_channel : EnumProperty(items= 
 		[('RGB', 'RGB', 'Bake the color, and keep the alpha'), 
 		('R', 'R', 'Bake the brightness into the red channel, and keep the other channels'), 
 		('G', 'G', 'Bake the brightness into the green channel, and keep the other channels'), 
 		('B', 'B', 'Bake the brightness into the blue channel, and keep the other channels'), 
-		('A', 'A', 'Bake the brightness into the alpha channel, and keep the color')], name = "Channel", default = 'RGB'
+		('A', 'A', 'Bake the brightness into the alpha channel, and keep the color'), 
+		('ALL', 'All', 'Bake several modes with one click, one for each channel')], name = "Channel", default = 'RGB', 
+		update = utilities_ui.on_channel_set
 	)
+	bake_mode_rgb : EnumProperty(items=utilities_ui.get_channel_modes('RGB'),
+		name="RGB Mode",
+		description="Bake mode for the color. Choose None to have a mode for each of R, G, and B",
+		default='NONE',
+		update = utilities_ui.on_channel_set
+	)
+	bake_mode_r : EnumProperty(items=utilities_ui.get_channel_modes('R'),
+		name="R Mode", description="Bake mode for the red channel", default='ao')
+	bake_mode_g : EnumProperty(items=utilities_ui.get_channel_modes('G'),
+		name="G Mode", description="Bake mode for the green channel", default='roughness')
+	bake_mode_b : EnumProperty(items=utilities_ui.get_channel_modes('B'),
+		name="B Mode", description="Bake mode for the blue channel", default='metallic')
+	bake_mode_a : EnumProperty(items=utilities_ui.get_channel_modes('A'),
+		name="A Mode", description="Bake mode for the alpha channel", default='NONE')
 	# Default Color Space have to be Linear as the first bake mode loaded in the UI before refreshing the bake mode is Tangent Normal
 	bake_color_space : EnumProperty(items= 
 		[('sRGB', 'sRGB', 'Standard RGB output color space for the baked texture'), 
@@ -621,6 +631,10 @@ class TexToolsSettings(PropertyGroup):
 		default = 'Non-Color', 
 		get = get_bake_color_space, 
 		set = set_bake_color_space
+	)
+	bake_color_mode : StringProperty(
+		description="Bake mode that the color space was chosen for",
+		options={'HIDDEN'}
 	)
 	bake_back_color : FloatVectorProperty( 
 		description = "Baked texture background color", 
@@ -1107,11 +1121,20 @@ class UI_PT_Panel_Bake(Panel):
 			target_names = op_bake.get_image_names(settings.sets, bake_mode)
 			col.prop(tt_settings(), "bake_pack")
 		has_channel = to_colors or tt_settings().bake_pack
+		# Each channel can have its own mode, which replaces the one in the picture
+		has_modes = has_channel and tt_settings().bake_channel == 'ALL'
+		passes = op_bake.get_passes(bake_mode)
+		bake_modes = [mode for _, mode in passes if mode in op_bake.modes]
 		# A single channel stores the values as they are
-		has_color_space = not to_colors and (not has_channel or tt_settings().bake_channel == 'RGB')
+		has_color_space = not to_colors and any(channel in {None, 'RGB'} for channel, _ in passes)
 		if has_channel:
 			row = col.row(align=True)
 			row.prop(tt_settings(), "bake_channel", expand=True)
+			if has_modes:
+				for channel in op_bake.get_channels():
+					row = col.split(factor=0.2, align=True)
+					row.label(text=f"{channel}:")
+					row.prop(tt_settings(), f"bake_mode_{channel.lower()}", text="")
 			if target_names:
 				col.label(text=f"Into {', '.join(dict.fromkeys(target_names))}", icon='FORWARD')
 
@@ -1203,7 +1226,8 @@ class UI_PT_Panel_Bake(Panel):
 
 
 		# Bake Mode
-		col.template_icon_view(bpy.context.scene, "TT_bake_mode", scale=5.0, scale_popup=preferences.bake_mode_panel_scale)
+		if not has_modes:
+			col.template_icon_view(bpy.context.scene, "TT_bake_mode", scale=5.0, scale_popup=preferences.bake_mode_panel_scale)
 
 		if bpy.app.debug_value != 0:
 			row = col.row()
@@ -1220,28 +1244,23 @@ class UI_PT_Panel_Bake(Panel):
 				col.prop(tt_settings(), "bake_ray_distance")
 
 		# Display Bake mode properties / parameters
-		if bake_mode in op_bake.modes:
-			if bake_mode == 'combined':
-				bake_settings = bpy.context.scene.render.bake
-				col.prop(tt_settings(), "bake_samples")
-				col.label(text="Lighting:")
-				col.prop(bake_settings, "use_pass_direct")
-				col.prop(bake_settings, "use_pass_indirect")
-				col.label(text="Contributions:")
-				col.prop(bake_settings, "use_pass_diffuse")
-				col.prop(bake_settings, "use_pass_glossy")
-				col.prop(bake_settings, "use_pass_transmission")
-				if settings.bversion < 3:
-					col.prop(bake_settings, "use_pass_ambient_occlusion")
-				col.prop(bake_settings, "use_pass_emit")
-			else:
-				params = op_bake.modes[bake_mode].params
-				if len(params) > 0:
-					for param in params:
-						col.prop(tt_settings(), param)
+		for param in dict.fromkeys(param for mode in bake_modes for param in op_bake.modes[mode].params):
+			col.prop(tt_settings(), param)
+		if 'combined' in bake_modes:
+			bake_settings = bpy.context.scene.render.bake
+			col.label(text="Lighting:")
+			col.prop(bake_settings, "use_pass_direct")
+			col.prop(bake_settings, "use_pass_indirect")
+			col.label(text="Contributions:")
+			col.prop(bake_settings, "use_pass_diffuse")
+			col.prop(bake_settings, "use_pass_glossy")
+			col.prop(bake_settings, "use_pass_transmission")
+			if settings.bversion < 3:
+				col.prop(bake_settings, "use_pass_ambient_occlusion")
+			col.prop(bake_settings, "use_pass_emit")
 
 		# Warning about projection requirement
-		if bake_mode in op_bake.modes and op_bake.modes[bake_mode].use_project and len(settings.sets) > 0:
+		if any(op_bake.modes[mode].use_project for mode in bake_modes) and len(settings.sets) > 0:
 			if len(settings.sets[0].objects_high) == 0 or len(settings.sets[0].objects_low) == 0:
 				col.label(text="Need high and low;", icon='ERROR')
 				row = col.row()

@@ -375,10 +375,10 @@ The panel shows the name of the image that is going to change. To start with new
 Game engines often read several masks from the channels of a single image. To make one:
 
 1. Turn on **Pack Channels** in the Baking panel. Each set now gets one image for all the modes, such as `crate_packed`.
-2. Choose a bake mode and its channel. **R**, **G**, **B**, and **A** store the brightness of the result in that channel. **RGB** stores the color. The other channels don't change.
-3. Click **Bake**, and repeat these steps for each map.
+2. Click **All** in the row of channels, and choose a bake mode for each channel. The options of all these modes appear at the bottom of the panel.
+3. Click **Bake**. TexTools bakes one mode after the other, and shows the image when all of them are ready.
 
-These are common layouts:
+The modes are stored in the scene, so the next time you only have to click **Bake**. These are common layouts, and the first one is the default:
 
 | For | R | G | B | A |
 | --- | --- | --- | --- | --- |
@@ -386,11 +386,14 @@ These are common layouts:
 | Unity, HDRP mask map | Metallic | AO | Detail mask | Glossiness |
 | Unity, URP metallic map | Metallic | | | Glossiness |
 
-To store a mask together with a color, bake Base Color into **RGB** and the mask into **A**.
+To store a mask together with a color, choose Base Color for **RGB** and the mask for **A**. A mode for **RGB** takes the place of the ones for **R**, **G**, and **B**.
+
+To bake a single channel again, click its button in place of **All**, choose the bake mode in the picture, and click **Bake**. **R**, **G**, **B**, and **A** store the brightness of the result in that channel, and **RGB** stores the color. The other channels don't change.
 
 - In a new image, the channels without a bake are black, and the alpha is white.
-- **Clear Image** only affects the channel that you bake. Turn it off to [keep the pixels of other objects](#keep-part-of-an-image) in the same channel.
-- The image keeps its size and depth for the sake of the other channels. To change them, delete the image from the list and bake all the maps again.
+- **Clear Image** clears the whole image with **All**, and only the chosen channel with the other buttons. Turn it off to [keep the pixels of other objects](#keep-part-of-an-image).
+- With **All** and **Clear Image**, the image gets the current size and depth. In any other case, it keeps the ones it has for the sake of the rest of its content.
+- If one of the bakes fails, the image stays as it was.
 - Masks are stored without any color space, so **CS** only appears for **RGB**. In the game engine, turn off sRGB for an image with masks in R, G, or B. If you open the file in Blender again, set its **Color Space** to **Non-Color** and its **Alpha** to **Channel Packed**.
 - With a map in **A**, save the image as `.exr`, or as `.png` if it has 8 bits. TexTools doesn't save it in formats that would lose the alpha or change the colors.
 - UDIM images can't be packed.
@@ -464,6 +467,8 @@ Any mode except Curvature can also be stored in the mesh, for example to pack ma
 2. Choose the channel. **RGB** stores the color. **R**, **G**, **B**, and **A** store its brightness in a single channel. The other channels don't change, so you can bake AO into **R**, Cavity into **G**, and so on.
 3. Click **Bake**. The number on the button shows how many objects get colors. High-poly objects, cages, and floaters work the same as for images.
 
+To bake several masks with one click, choose **All** in step 2, and then a bake mode for each channel. The channels without a mode don't change.
+
 The bake goes into the active attribute of each low-poly object, whose name is shown in the panel. If there is none, TexTools creates one for the corners of the faces, called `Color`, with black in the other channels. You can undo the bake.
 
 - There is one color for each vertex or corner, so the detail depends on the density of the mesh. Image options such as the size, padding, and anti-aliasing don't matter.
@@ -480,6 +485,8 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | "Need high and low" | Select both objects, and check their names. |
 | "Materials needed" or "BSDF nodes needed" | Give the object a material with a Principled BSDF. |
 | "Color attributes needed" | Add a color attribute to the mesh, or choose another bake mode. |
+| "Choose a mode for a channel" | All the channels are set to **None**. Choose at least one bake mode, or click another button than **All**. |
+| A message that starts with a channel, such as "G: Materials needed" | The bake mode of that channel can't be baked. Solve the problem, or choose another mode for it. |
 | "This mode needs an image" | Curvature can't be baked to vertex colors. Try Cavity, or choose **Image Textures** below the Bake button. |
 | "No UV map available" | Unwrap the low poly. |
 | "UDIM Tiles can't be kept" | Turn on **Clear Image**. The bake then replaces the whole image. |
@@ -728,7 +735,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Bake | `uv.textools_bake` | [op_bake.py](../operators/op_bake.py) | Bakes selected objects using the active TexTools bake mode, scene bake settings, selected bake sets, and generated output images. |
+| Bake | `uv.textools_bake` | [op_bake.py](../operators/op_bake.py) | Bakes selected objects using the active TexTools bake mode, or one mode for each channel, scene bake settings, selected bake sets, and generated output images. |
 | Organize<br>*Match Names* | `uv.textools_bake_organize_names` | [op_bake_organize_names.py](../operators/op_bake_organize_names.py) | Matches high-poly object names to low-poly objects using bounding boxes. |
 | Explode | `uv.textools_bake_explode` | [op_bake_explode.py](../operators/op_bake_explode.py) | Moves the selected bake sets apart with location keyframes. |
 
@@ -736,12 +743,14 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 
 - Partial: Bake extends `bpy.ops.object.bake` with bake sets, generated target images, single-channel material bakes, Color ID and vertex-color sources, UDIM handling, and post-processing of the baked images.
 - Same: The Cage option, Clear Image, and the choice between an image and the active color attribute are `use_cage`, `use_clear`, and `target` in `scene.render.bake`, and Auto Save uses `Image.save()`. TexTools always bakes into a separate image when Clear Image is off, and merges it with the previous one at the end, so that anti-aliasing, Glossiness, and Curvature only change the new pixels. Vertex colors are baked into a temporary attribute, because Blender always replaces all four channels. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
-- None: Blender can't bake into a single channel. Pack Channels bakes into a separate image too, and then adds the channel to the packed one, which uses the Channel Packed alpha mode of Blender.
+- None: Blender can't bake into a single channel. Pack Channels bakes into a separate image too, and then adds the channel to the packed one, which uses the Channel Packed alpha mode of Blender. With All, it does one bake for each channel, and replaces the image after the last one.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers
 
 The active mode is stored in `scene.TT_bake_mode` as the identifier plus `.bip`, for example `normal_tangent.bip`. The identifier is also the last part of the image names, except for packed images, which end in `packed`.
+
+If `bake_channel` in `scene.texToolsSettings` is `ALL`, the modes come from `bake_mode_rgb`, `bake_mode_r`, `bake_mode_g`, `bake_mode_b`, and `bake_mode_a` instead. They store the identifier without `.bip`, or `NONE`.
 
 - Normal and surface detail: `normal_tangent_bevel`, `normal_object_bevel`, `normal_object`, `normal_tangent`, `curvature`, `bevel_mask`, `wireframe`, `thickness`, `cavity`.
 - Selection and ID sources: `selection`, `dust`, `id_element`, `id_material`, `color_attribute`, `position`, `paint_base`.

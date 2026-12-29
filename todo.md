@@ -15,7 +15,7 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 - [ ] **Consider removing SSS Color.** It gives the same result as Base Color.
 - [ ] **Show the cage in the 3D View**, so that Cage Extrusion and Ray Distance need less trial and error ([#247](https://github.com/franMarz/TexTools-Blender/issues/247)). Blender has no display for it.
 - [ ] **Keep UDIM images when Clear Image is off.** It only works with normal images now. Blender can bake into the existing tiles, but there is no way to copy a tiled image first, so a failed bake would damage it. Before Blender 5.2, the changes that aren't saved yet would also be lost. Pack Channels has the same limit.
-- [ ] **Bake a whole packed image with one click.** With Pack Channels, each channel needs its own bake now. A fork by Patituerto has a button that bakes AO, Roughness, and Metallic, and another one that packs images that are already baked.
+- [ ] **Pack images that are already baked.** Pack Channels bakes the maps again. A fork by Patituerto has a button that packs existing images.
 - [ ] **Bake Curvature to vertex colors.** It is the only mode that needs an image, because it compares the pixels of a normal map. Upstream asks for it to pack masks ([#185](https://github.com/franMarz/TexTools-Blender/issues/185)). One way is to bake the image first, and then read it at the UVs of each corner.
 
 ## Interface And Documentation
