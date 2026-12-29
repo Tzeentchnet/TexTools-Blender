@@ -14,7 +14,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 All of these were reproduced on Blender 5.2 and 5.3, except the timings, which are from 5.3.
 
-- [ ] **Reload Textures deletes unsaved bakes.** It removes every image that nothing uses, including baked images that were never saved. Keep images with unsaved changes, or ask first. See [op_texture_reload_all.py](operators/op_texture_reload_all.py).
 - [ ] **Iron Faces moves islands that aren't selected** when Live Unwrap is on in the 3D View. Turn Live Unwrap off while the tool runs. Check Edge Peel too, because it also marks seams. See [op_unwrap_faces_iron.py](operators/op_unwrap_faces_iron.py) and [#239](https://github.com/franMarz/TexTools-Blender/issues/239).
 - [ ] **Relax leaves Edit Mode and deselects everything** if the active object isn't selected. See [op_relax.py](operators/op_relax.py) and [#237](https://github.com/franMarz/TexTools-Blender/issues/237).
 - [ ] **Overlap leaves only one island unselected in total.** With several stacks, it should leave one in each, so that you can move all the duplicates away at once. See [op_select_islands_overlap.py](operators/op_select_islands_overlap.py).

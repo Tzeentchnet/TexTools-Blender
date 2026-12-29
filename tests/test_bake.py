@@ -396,6 +396,35 @@ class BakeResults(BakeCase):
 				self.assertClose(self.pixel(image)[:3], (0, 1, 0), 0.02)
 				self.assertEqual(image.name, "plane_base_color")
 
+	def test_reload_textures_keeps_bakes(self):
+		import tempfile
+		material = new_material("m")
+		color = principled(material).inputs['Base Color']
+		plane = full_plane(material=material)
+
+		with self.subTest("saved, then baked again"), tempfile.TemporaryDirectory() as folder:
+			color.default_value = (0, 1, 0, 1)
+			image = self.bake('base_color', plane)
+			self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(folder, "out.png"))
+			color.default_value = (1, 0, 0, 1)
+			image = self.bake('base_color', plane)
+			self.assertEqual(image.source, 'FILE')
+			self.run_op('uv.textools_texture_reload_all')
+			self.assertClose(self.pixel(image)[:3], (1, 0, 0), 0.03)
+
+		with self.subTest("baked without a UV Editor"):
+			area = area_context('UV')['area']
+			area.ui_type = 'IMAGE_EDITOR'
+			try:
+				with bpy.context.temp_override(**area_context('IMAGE_EDITOR')):
+					bpy.context.scene.TT_bake_mode = 'metallic.bip'
+					bpy.ops.uv.textools_bake()
+					self.assertEqual(self.image("plane_metallic").users, 0)
+					bpy.ops.uv.textools_texture_reload_all()
+			finally:
+				area.ui_type = 'UV'
+			self.image("plane_metallic")
+
 
 class BakeState(BakeCase):
 	"""A bake must not change anything but its image."""

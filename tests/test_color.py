@@ -169,6 +169,37 @@ class Textures(TestCase):
 		self.assertEqual([m.name for m in bpy.data.materials], ["used"])
 		self.assertFalse([i for i in bpy.data.images if i.name.startswith("unused")])
 
+	def test_reload_keeps_unsaved_images(self):
+		import tempfile
+		with tempfile.TemporaryDirectory() as folder:
+			images = {}
+			for name in ("clean", "edited"):
+				image = bpy.data.images.new(name, 4, 4)
+				image.pixels = [0.2, 0.2, 0.2, 1] * 16
+				self.run_op('uv.textools_texture_save', name=name, filepath=os.path.join(folder, name + ".png"))
+				image.use_fake_user = True
+				images[name] = image
+			unused = bpy.data.images.new("never saved", 4, 4)
+			unused.pixels = [0.6, 0.6, 0.6, 1] * 16
+
+			# Another program changes both files, and one of the images also changes in Blender
+			for name in images:
+				other = bpy.data.images.new("other", 4, 4)
+				other.pixels = [0.8, 0.8, 0.8, 1] * 16
+				other.save(filepath=os.path.join(folder, name + ".png"))
+				bpy.data.images.remove(other)
+			images["edited"].pixels = [0.4, 0.4, 0.4, 1] * 16
+
+			self.run_op('uv.textools_texture_reload_all')
+			self.assertClose(images["clean"].pixels[:3], (0.8, 0.8, 0.8), 0.01, "not reloaded")
+			self.assertClose(images["edited"].pixels[:3], (0.4, 0.4, 0.4), 0.01, "changes lost")
+			self.assertIn("never saved", bpy.data.images)
+
+			# Once it is saved, it is an unused image like any other
+			unused.save(filepath=os.path.join(folder, "unused.png"))
+			self.run_op('uv.textools_texture_reload_all')
+			self.assertNotIn("never saved", bpy.data.images)
+
 	def test_save(self):
 		import tempfile
 		for extension, is_float in (('png', False), ('exr', True), ('tga', False)):

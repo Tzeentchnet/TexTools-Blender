@@ -67,7 +67,7 @@ After you click a button, its options appear in the operator panel in the bottom
 | 3 | **Padding**, **Resize** | Set the margin between islands, in pixels, and resize the UV area. |
 | 4 | UV channel | Switch, add (**+**), remove (**−**), or reorder the UV channels of all the selected objects. |
 | 5 | **Tiles** | Choose where the list of UDIM tiles comes from. |
-| 6 | **Reload Textures** | Reload the image files from disk. |
+| 6 | **Reload Textures** | Reload the image files from disk, and remove unused images and materials. |
 | 7 | **Checker Map** | Show a test pattern on the selected objects. |
 
 ### Set The Texture Size
@@ -102,8 +102,9 @@ Assign a material with a tiled image to the object. The panel then lists its til
 
 ### Reload Textures
 
-> [!WARNING]
-> **Reload Textures** also deletes the images and materials that nothing uses. This includes baked images that you haven't saved, unless one is assigned to a material or shown in an editor. Save your bakes first.
+Click **Reload Textures** after you change image files in another program. It also deletes the images and materials that nothing uses.
+
+Images with unsaved changes, such as new bakes, stay as they are. To go back to the file of such an image, show it in the UV Editor and choose **Image > Reload**.
 
 ## UV Layout
 
@@ -628,7 +629,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Reload Textures<br>*Reload Textures and remove unused Textures* | `uv.textools_texture_reload_all` | [op_texture_reload_all.py](../operators/op_texture_reload_all.py) | Reloads file textures and removes unused images and materials, including unsaved bakes. |
+| Reload Textures<br>*Reload Textures and remove unused Textures* | `uv.textools_texture_reload_all` | [op_texture_reload_all.py](../operators/op_texture_reload_all.py) | Reloads file textures and removes unused images and materials. Images with unsaved changes, such as new bakes, are neither reloaded nor removed. |
 | Preview Texture | `uv.textools_texture_preview` | [op_texture_preview.py](../operators/op_texture_preview.py) | Applies the UV editor background image as a temporary material override on the appropriate selected object. |
 | Preview Texture trash<br>*Texture Preview Cleanup* | `uv.textools_texture_preview_cleanup` | [op_texture_preview_cleanup.py](../operators/op_texture_preview_cleanup.py) | Removes and unlinks texture preview data from selected objects. The `bool_all` option applies cleanup to all objects in the blend file. |
 | Image list: open<br>*Open Texture* | `uv.textools_texture_open` | [op_texture_open.py](../operators/op_texture_open.py) | Opens the named Blender image file path in the operating system. |
@@ -638,7 +639,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 
 **Related Blender tools**
 
-- Similar: Reload Textures overlaps with `bpy.ops.image.reload`; TexTools reloads all file images and also removes unused image and material data.
+- Similar: Reload Textures overlaps with `bpy.ops.image.reload`; TexTools reloads all file images without unsaved changes, and also removes unused image and material data.
 - Similar: Opening and saving from the image list overlap with Blender image open/save workflows such as `bpy.ops.image.open` and `bpy.ops.image.save_as`; TexTools targets the selected TexTools image path.
 - Partial: Preview Texture and the rest of the image list combine image datablock management with TexTools bake-set and material-preview state.
 
