@@ -1,100 +1,109 @@
 # Distribution
 
-This document describes how to build TexTools as a Blender extension zip and how the same process should run automatically from GitHub Actions when publishing a distribution release.
+This document describes how to build, test, and publish TexTools as a Blender extension zip. Releases are made by hand. An [outline for GitHub Actions](#proposed-github-actions-workflow) is at the end.
 
-TexTools is packaged from the repository root. The root contains the extension manifest, `blender_manifest.toml`, and the registration entry point, `__init__.py`. Do not zip a parent folder by hand; use Blender's extension build command so the package layout and manifest are validated consistently.
+TexTools is packaged from the repository root, which contains the extension manifest, `blender_manifest.toml`, and the registration entry point, `__init__.py`. Do not zip a folder by hand. Blender's build command validates the manifest and leaves out the files that don't belong in the package.
 
-## Release Inputs
+The commands below are for PowerShell and run from the repository root. They expect `blender` on `PATH`. If it isn't, call the installed executable instead:
 
-Before building a distribution, check the release metadata and package contents.
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --version
+```
 
-- Update `version` in `blender_manifest.toml`.
-- Confirm `blender_version_min` is correct for the release.
-- Confirm the extension ID remains `textools` unless this is an intentional package identity change.
-- Confirm bundled assets under `assets/` and bundled Python code under `vendor/` are needed and distributable.
-- Run the operator/manual consistency checks used by the current development pass when operator documentation changes.
-- Keep generated folders such as `dist/`, `__pycache__/`, and local Blender cache data out of the package.
+## Prepare A Release
+
+1. Update `version` in `blender_manifest.toml`.
+2. Confirm that `blender_version_min` is correct, and that the README and the manual mention the same version.
+3. Keep the extension ID `textools`, unless you want a separate extension.
+4. Confirm that everything under `assets/` and `vendor/` is needed and may be distributed.
+5. If operators or panels changed, update `docs/manual.md` and its images in `docs/ui/`. The [screenshot scripts](screenshots/README.md) make the images.
+
+## Run The Tests
+
+```powershell
+blender --background --factory-startup --python tests/run.py
+```
+
+The command exits with an error if any test fails. Add module names after `--` to run only some of them, for example `-- test_bake test_color`.
+
+Run the tests on every supported Blender version.
 
 ## Local Build
 
-From the repository root, validate the extension first:
+1. Validate the manifest:
 
-```powershell
-blender --command extension validate .
-```
+   ```powershell
+   blender --command extension validate .
+   ```
 
-If Blender is not on `PATH`, call the installed executable directly:
+2. Create the output folder. Blender doesn't create it, and the build fails without it:
 
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.1\blender.exe" --command extension validate .
-```
+   ```powershell
+   New-Item -ItemType Directory -Force dist
+   ```
 
-Build the extension zip into `dist/`:
+3. Build the zip:
 
-```powershell
-blender --command extension build --source-dir . --output-dir dist
-```
+   ```powershell
+   blender --command extension build --source-dir . --output-dir dist
+   ```
 
-By default, Blender names the zip from the manifest ID and version:
+Blender names the file after the ID and the version in the manifest, `dist/textools-<version>.zip`. To choose the name yourself, replace `--output-dir dist` with `--output-filepath dist/<name>.zip`.
 
-```text
-dist/textools-<version>.zip
-```
+## Package Contents
 
-For an explicit output path, use:
+The zip contains `blender_manifest.toml`, `__init__.py`, `settings.py`, `operators/`, `utilities/`, `assets/`, `vendor/`, `LICENSE.txt`, and `README.md`.
 
-```powershell
-blender --command extension build --source-dir . --output-filepath dist/textools-1.6.2.zip
-```
-
-Use the manifest version in the filename. The explicit form is useful for release automation, but the default form is less error-prone during local builds.
+`paths_exclude_pattern` in `blender_manifest.toml` leaves out `docs/`, `tests/`, `dist/`, `todo.md`, `__pycache__/`, zip files in the root, and hidden files. If you add a file or folder that users don't need, add it there too.
 
 ## Local Verification
 
-After building, install the zip into Blender 5 from disk.
+Validate the zip, and then install it:
 
-1. Open Blender 5.
-2. Go to **Edit > Preferences > Extensions**.
-3. Remove any older TexTools installation.
-4. Choose **Install from Disk** and select the zip from `dist/`.
-5. Enable TexTools.
-6. Open the UV Editor and confirm the TexTools sidebar appears.
+```powershell
+blender --command extension validate dist/textools-<version>.zip
+```
 
-For a quick command-line smoke test, import and register the extension in a Blender background session. The smoke test should verify that all documented `uv.textools_*` operators resolve after `register()` and then call `unregister()` before Blender exits.
+1. Open Blender 5 and go to **Edit > Preferences > Add-ons**. Remove any older TexTools installation.
+2. Select **Get Extensions**, click the arrow in the top right corner, and choose **Install from Disk**.
+3. Select the zip from `dist/`.
+4. Open the UV Editor, press **N**, and confirm that the **TexTools** tab appears.
+5. Try some UV, texture, Color ID, mesh, and bake tools.
+
+The automated tests can also run against the installed extension instead of the repository:
+
+```powershell
+$env:TEXTOOLS_TEST_PACKAGE = "bl_ext.user_default.textools"
+blender --background --python tests/run.py
+Remove-Item Env:TEXTOOLS_TEST_PACKAGE
+```
+
+## Publish A Release
+
+1. Commit the changes.
+2. Create a tag that matches the version in the manifest, and push it:
+
+   ```powershell
+   git tag v<version>
+   git push origin v<version>
+   ```
+
+3. On GitHub, create a release for the tag and attach `dist/textools-<version>.zip`. This is the file that users install with **Install from Disk**.
+
+Do not edit the contents of the zip. If something is wrong, fix the repository, raise the version, and build again.
 
 ## Release Checklist
 
-Use this checklist before tagging a release.
+- The version in `blender_manifest.toml` is new and matches the tag.
+- The README and the manual mention the correct Blender version.
+- The operator reference in `docs/manual.md` matches the registered operators.
+- The tests pass on every supported Blender version.
+- The manifest and the zip validate.
+- The zip installs in a clean Blender 5, and the panels appear.
 
-- `blender_manifest.toml` has the release version.
-- `README.md` and docs mention the correct supported Blender version.
-- `docs/manual.md` matches the active operator list.
-- `blender --command extension validate .` passes.
-- `blender --command extension build --source-dir . --output-dir dist` creates one zip.
-- The zip installs cleanly in Blender 5.
-- Representative UV, texture, Color ID, mesh texture, and bake workflows have been smoke-tested.
-- The git tag matches the manifest version, for example `v1.6.2` for `version = "1.6.2"`.
+## Proposed GitHub Actions Workflow
 
-## GitHub Actions Release Flow
-
-The repository should use GitHub Actions to build the extension zip and create a GitHub Release automatically. The workflow should live under `.github/workflows/`, typically as `.github/workflows/release.yml`.
-
-Recommended trigger:
-
-- `push` tags matching `v*`, such as `v1.6.2`.
-- `workflow_dispatch` for manual release rebuilds.
-
-Recommended job behavior:
-
-1. Check out the repository.
-2. Install or locate Blender 5 on the runner.
-3. Validate the extension with `blender --command extension validate .`.
-4. Build the zip with `blender --command extension build --source-dir . --output-dir dist`.
-5. Upload the zip as a workflow artifact.
-6. Create or update the GitHub Release for the tag.
-7. Attach the generated zip to the Release.
-
-Example workflow outline:
+The repository has no workflow yet, so pushing a tag doesn't build or publish anything. To automate the release, add a file such as `.github/workflows/release.yml` that runs the commands from this document. The following outline still needs a step that installs Blender on the runner.
 
 ```yaml
 name: Build Extension Release
@@ -126,7 +135,10 @@ jobs:
         run: blender --command extension validate .
 
       - name: Build extension zip
-        run: blender --command extension build --source-dir . --output-dir dist
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist
+          blender --command extension build --source-dir . --output-dir dist
 
       - name: Find package
         id: package
@@ -149,28 +161,3 @@ jobs:
           files: ${{ steps.package.outputs.path }}
           generate_release_notes: true
 ```
-
-Replace the placeholder Blender installation step with the setup action used by the project. The important contract is that the workflow runs the same validation and build commands as the local process.
-
-## Tagging And Publishing
-
-For a normal release:
-
-```powershell
-git tag v1.6.2
-git push origin v1.6.2
-```
-
-After the tag is pushed, GitHub Actions should build the zip and attach it to the GitHub Release. The Release asset is the distribution file users install through Blender's **Install from Disk** flow.
-
-If a release build fails, delete or replace the failed Release asset only after fixing the source issue and rerunning the workflow. Do not hand-edit the zip contents after Blender builds them; fix the repository and rebuild.
-
-## Expected Release Asset
-
-Each release should publish one Blender extension zip built from the manifest. For version `1.6.2`, the default asset name is:
-
-```text
-textools-1.6.2.zip
-```
-
-The zip should contain the extension root files and folders needed by Blender, including `blender_manifest.toml`, `__init__.py`, `settings.py`, `operators/`, `utilities/`, `assets/`, `vendor/`, `LICENSE.txt`, and docs. The package should not contain `.git/`, local build outputs, or editor-specific workspace files.
