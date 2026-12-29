@@ -6,7 +6,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Before The Next Release
 
-- [ ] **Test Blender 5.0 and 5.1, or stop supporting them.** The manifest allows 5.0 and later, but the tests have only run on 5.2 and 5.3. If nobody can test the older versions, raise `blender_version_min` to 5.2.0.
 - [ ] **Test by hand what the automated tests can't.** This means baking on the GPU, and selecting UVs with the mouse before using a tool.
 - [ ] **Decide where users report problems.** The website in the manifest and the "GIT Code" button in the preferences lead to the upstream repository, and issues are turned off in this one.
 
@@ -45,7 +44,7 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Code Cleanup
 
-- [ ] **Remove the checks for old Blender versions.** 23 conditions test for versions before 5.0, which the manifest no longer allows. The "Unlock Bevel Shader" section of the preferences is just as outdated.
+- [ ] **Remove the checks for old Blender versions.** 21 conditions test for versions before 5.0, which the manifest no longer allows. The "Unlock Bevel Shader" section of the preferences is just as outdated.
 - [ ] **Remove the unused files.** Nothing loads `compositing.blend`, or `ao_legacy.png` and `smoothness.png` in `assets/resources/bake_modes`. They take up 0.6 MB.
 - [ ] **Prepare for Blender 6.** The `use_nodes` property of materials is deprecated, and is expected to be removed. The add-on uses it in five places.
 - [ ] **Combine the material files.** `materials.blend`, `materials_2.80.blend`, and `materials_3.0.blend` are all in use, but their names refer to versions that no longer matter.

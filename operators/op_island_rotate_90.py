@@ -34,7 +34,7 @@ class op(bpy.types.Operator):
 			bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
 
 		angle = - self.angle
-		if settings.bversion == 2.83 or settings.bversion == 2.91:
+		if settings.bversion < 5.2:  # Blender 5.0 and 5.1 rotate the other way
 			angle = -angle
 		bpy.ops.transform.rotate(value=-angle, orient_axis='Z', constraint_axis=(False, False, False), use_proportional_edit=False)
 

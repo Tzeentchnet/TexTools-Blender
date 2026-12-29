@@ -69,7 +69,10 @@ def unwrap_edges_pipe(self, context, padding):
 			return
 
 	# Extend loop selection
-	bpy.ops.mesh.select_edge_loop_multi()
+	if settings.bversion >= 5.1:
+		bpy.ops.mesh.select_edge_loop_multi()
+	else:
+		bpy.ops.mesh.loop_multi_select(ring=False)
 	selected_edges = {edge for edge in bm.edges if edge.select}
 
 	if len(selected_edges) == 0:

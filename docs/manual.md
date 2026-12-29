@@ -18,7 +18,7 @@ The screenshots were taken in Blender 5.3 with the default theme.
 
 ### Install The Extension
 
-You need Blender 5.0 or later and the TexTools zip file.
+You need Blender 5.0.1 or later and the TexTools zip file.
 
 ![The Get Extensions page of the Blender preferences with the drop-down menu open](ui/install.png)
 

@@ -1,6 +1,6 @@
 # TexTools for Blender #
 
-TexTools is a free Blender extension with a set of professional UV and texture tools for Blender 5 and later. It includes UV layout tools (Align, Rectify, Sort, Randomize), texture baking modes, texel density tools, smart UV selection operators, Color ID tools, and UV-related mesh creation utilities.
+TexTools is a free Blender extension with a set of professional UV and texture tools for Blender 5.0.1 and later. It includes UV layout tools (Align, Rectify, Sort, Randomize), texture baking modes, texel density tools, smart UV selection operators, Color ID tools, and UV-related mesh creation utilities.
 
 ![TexTools in the UV Editing workspace of Blender](docs/ui/overview.png)
 

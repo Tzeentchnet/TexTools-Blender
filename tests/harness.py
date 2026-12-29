@@ -96,7 +96,7 @@ def reset():
 	ts.uv_select_mode = 'VERTEX'
 	ts.mesh_select_mode = (False, False, True)
 	space = area_context('UV')['area'].spaces.active
-	space.pivot_point = 'BOUNDING_BOX_CENTER'
+	space.pivot_point = 'BOUNDING_BOX_CENTER' if bpy.app.version >= (5, 1) else 'CENTER'
 	space.cursor_location = (0.0, 0.0)
 	space.image = None
 	sub('settings').sets = []

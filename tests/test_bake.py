@@ -340,6 +340,33 @@ class BakeResults(BakeCase):
 				self.assertEqual(node.image, baked)
 				self.assertEqual(baked.source, 'FILE' if extension in ('png', 'jpg') else 'GENERATED')
 
+	def test_rebake_over_saved_image(self):
+		"""The size and the background of the new bake replace the ones of the file."""
+		import tempfile
+		for extension, depth in (('png', '8'), ('jpg', '8'), ('exr', '32')):
+			for size in (self.SIZE // 2, self.SIZE):
+				with self.subTest(extension=extension, size=size), tempfile.TemporaryDirectory() as folder:
+					self.setUp()
+					tt().padding = 0
+					image = bpy.data.images.new("half_base_color", size, size, float_buffer=depth == '32')
+					image.colorspace_settings.name = 'Non-Color'
+					image.pixels = [0, 1, 0, 1] * size ** 2
+					self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(folder, "out." + extension))
+					image.reload()
+					obj = new_mesh_object(
+						"half", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3)], [(0, 0), (0.5, 0), (0.5, 1), (0, 1)])
+					obj.data.materials.append(new_material("m", Base_Color=(1, 0, 0, 1)))
+					prefs().bake_32bit_float = depth
+					try:
+						baked = self.bake('base_color', obj)
+					finally:
+						prefs().bake_32bit_float = '8'
+					self.assertEqual(baked, image)
+					self.assertEqual(baked.source, 'FILE')
+					self.assertEqual(tuple(baked.size), (self.SIZE, self.SIZE))
+					self.assertClose(self.pixel(baked, 0.25)[:3], (1, 0, 0), 0.02)
+					self.assertClose(self.pixel(baked, 0.75)[:3], (0, 0, 0), 0.02)
+
 	def test_unavailable_color_space(self):
 		"""The ACES color spaces only exist in custom configurations."""
 		image = self.bake('base_color', full_plane(material=new_material("m")), color_space='Utility - Linear - sRGB')

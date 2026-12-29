@@ -59,8 +59,8 @@ class op(bpy.types.Operator):
 			rotatable = abs(angle) > 0.00001
 			if rotatable:
 				prepivot = bpy.context.space_data.pivot_point
-				bpy.context.space_data.pivot_point = 'BOUNDING_BOX_CENTER'
-				if not (settings.bversion == 2.83 or settings.bversion == 2.91):
+				bpy.context.space_data.pivot_point = 'BOUNDING_BOX_CENTER' if settings.bversion >= 5.1 else 'CENTER'
+				if settings.bversion >= 5.2:  # Blender 5.0 and 5.1 rotate the other way
 					angle = -angle
 				bpy.ops.transform.rotate(value=angle)
 				bpy.context.space_data.pivot_point = prepivot

@@ -2,6 +2,8 @@ import bpy
 import os
 import time
 
+import numpy as np
+
 from ..utilities import utilities_ui
 from ..utilities import utilities_uv
 from ..utilities import utilities_color
@@ -180,11 +182,12 @@ def get_bake_error(bake_mode):
 class BakeImage:
 	"""Target of a bake, together with the previous image with the same name"""
 
-	def __init__(self, image, name, previous=None, copy=None):
+	def __init__(self, image, name, previous=None, copy=None, keep_file=False):
 		self.image = image
 		self.name = name
 		self.previous = previous
 		self.copy = copy
+		self.keep_file = keep_file
 		self.is_finished = False
 
 
@@ -194,6 +197,17 @@ class BakeImage:
 			bpy.data.images.remove(self.copy)
 			if not self.is_finished:
 				self.image.reload()
+		elif self.previous and self.keep_file and self.is_finished:
+			# Avoid Circular Dependency method C: the previous image receives the result, which preserves its external linking
+			pixels = np.empty(len(self.image.pixels), dtype=np.float32)
+			self.image.pixels.foreach_get(pixels)
+			self.previous.alpha_mode = self.image.alpha_mode
+			self.previous.colorspace_settings.name = self.image.colorspace_settings.name
+			self.previous.scale(*self.image.size)
+			self.previous.pixels.foreach_set(pixels)
+			self.previous.update()
+			self.image.user_remap(self.previous)
+			bpy.data.images.remove(self.image)
 		elif self.previous:
 			# Avoid Circular Dependency method B: the previous image has to be substituted for the new one
 			unused, image = (self.previous, self.image) if self.is_finished else (self.image, self.previous)
@@ -402,8 +416,11 @@ def setup_image(warnings, mode, name, width, height, tiles):
 
 
 	previous_image = bpy.data.images.get(name)
-	if previous_image and previous_image.source == 'FILE' and not tiles and previous_image.is_float == is_float_32 and \
-			os.path.isfile(bpy.path.abspath(previous_image.filepath)):
+	keep_file = bool(
+		previous_image and previous_image.source == 'FILE' and not tiles and previous_image.is_float == is_float_32 and
+		os.path.isfile(bpy.path.abspath(previous_image.filepath)))
+	# Blender 5.0 and 5.1 load the file again when they start to bake, which would discard the changes made here
+	if keep_file and settings.bversion >= 5.2:
 		# Preserve the external linking of the existing image
 		image = previous_image
 		target = BakeImage(image, name, previous_image, previous_image.copy())
@@ -411,7 +428,7 @@ def setup_image(warnings, mode, name, width, height, tiles):
 		apply_color(image)
 	else:
 		image = image_create()
-		target = BakeImage(image, name, previous_image)
+		target = BakeImage(image, name, previous_image, keep_file=keep_file)
 
 	set_image_as_background(image)
 	return target

@@ -165,6 +165,17 @@ class LayoutTools(SyncMixin, TestCase):
 		xmin, ymin, xmax, ymax = bounds(obj)
 		self.assertClose((xmax - xmin, ymax - ymin), (0.1, 0.2))
 
+	def test_rotate_direction(self):
+		"""The panel uses a negative angle for CCW, and a positive one for CW"""
+		for label, angle, direction in (('CCW', -math.pi / 2, 1), ('CW', math.pi / 2, -1)):
+			with self.subTest(label):
+				obj = patches(origins=((0.4, 0.4),))
+				activate(obj)
+				select_uv_faces(obj, range(4))
+				self.run_op('uv.textools_island_rotate_90', angle=angle)
+				corners = uvs(obj)[0]
+				self.assertClose(corners[1] - corners[0], (0, direction * 0.1))
+
 
 class LayoutToolsSync(LayoutTools):
 	sync = True
