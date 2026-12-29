@@ -1,6 +1,7 @@
 from . import settings
 from .utilities import utilities_ui
 from .utilities import utilities_bake
+from .utilities import utilities_cage
 from .utilities import utilities_color
 from .utilities import utilities_texel
 from .utilities import utilities_bbox
@@ -582,6 +583,12 @@ class TexToolsSettings(PropertyGroup):
 		default = 0.00,
 		min = 0.000,
 		max = 100.00
+	)
+	bake_show_cage : BoolProperty(
+		name = "Show Cage",
+		description = "Show in the 3D View what the bake can find of the high poly. Parts in front of the blue surface stick out of the cage, "
+			"and parts behind the red one are farther than Ray Distance",
+		default = False
 	)
 	bake_force : EnumProperty(items= 
 		[('None', 'Normal', 'Use the default TexTools baking behaviour'), 
@@ -1245,6 +1252,9 @@ class UI_PT_Panel_Bake(Panel):
 			col.prop(tt_settings(), "bake_cage_extrusion")
 			if settings.bversion >= 2.90:
 				col.prop(tt_settings(), "bake_ray_distance")
+			col.prop(tt_settings(), "bake_show_cage")
+			if tt_settings().bake_show_cage:
+				utilities_cage.redraw()
 
 		# Display Bake mode properties / parameters
 		for param in dict.fromkeys(param for mode in bake_modes for param in op_bake.modes[mode].params):
@@ -1768,6 +1778,7 @@ def register():
 
 	# Icons and bake modes
 	utilities_ui.register()
+	utilities_cage.register()
 
 	bpy.types.IMAGE_MT_uvs.append(menu_IMAGE_uvs)
 	bpy.types.IMAGE_MT_select.append(menu_IMAGE_select)
@@ -1779,6 +1790,7 @@ def register():
 
 
 def unregister():
+	utilities_cage.unregister()
 	for c in reversed(classes):
 		try:
 			bpy.utils.unregister_class(c)

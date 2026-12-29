@@ -30,13 +30,17 @@ class Lifecycle(TestCase):
 		menus = (bpy.types.IMAGE_MT_uvs, bpy.types.IMAGE_MT_select, bpy.types.IMAGE_MT_image, bpy.types.VIEW3D_MT_object)
 
 		def entries():
-			return [len(menu.draw._draw_funcs) for menu in menus]
+			handlers = [getattr(bpy.app.handlers, name) for name in ('depsgraph_update_post', 'load_pre', 'undo_post', 'redo_post')]
+			return [len(menu.draw._draw_funcs) for menu in menus], [len(functions) for functions in handlers]
 		before = entries()
+		self.assertTrue(sub('utilities.utilities_cage').handler)
 		icons = sub('utilities.utilities_ui')
 		for _ in range(2):
 			with warnings.catch_warnings():
 				warnings.simplefilter('error', ResourceWarning)
 				module.unregister()
+			self.assertIsNone(sub('utilities.utilities_cage').handler)
+			self.assertEqual(entries(), tuple([number - 1 for number in numbers] for numbers in before))
 			self.assertFalse(hasattr(bpy.types.Scene, 'texToolsSettings'))
 			self.assertFalse(hasattr(bpy.types.Scene, 'TT_bake_mode'))
 			module.register()

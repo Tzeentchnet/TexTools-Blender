@@ -288,7 +288,7 @@ TexTools bakes with Cycles. It creates the images, sets up the materials, and re
 | 3 | **Preview Texture** | Show the image of the UV Editor on the selected low-poly objects. The trash button removes the preview. **Alt+click** removes it from all objects. |
 | 4 | Baked images | Show an image in the UV Editor, save it, or delete it. After saving, the save button becomes a button that opens the file. |
 | 5 | Bake mode | Click the picture to choose what to bake. The options of the mode appear below it. |
-| 6 | **Cage**, **Cage Extrusion**, **Ray Distance** | Control how the high poly is projected. These appear when a set has a low and a high poly. |
+| 6 | **Cage**, **Cage Extrusion**, **Ray Distance**, **Show Cage** | Control how the high poly is projected, and [show it in the 3D View](#show-the-cage-in-the-3d-view). These appear when a set has a low and a high poly. |
 | 7 | **Lock** | Keep the current bake sets when you select something else. The buttons next to it select all the low-poly, high-poly, cage, or floater objects. |
 | 8 | Bake sets | Show the detected sets and their objects. Click a name to select the set. |
 | 9 | **Force** | Change how sets are formed. See [Bake several objects](#bake-several-objects). |
@@ -332,6 +332,21 @@ With a **Cage Extrusion** of 0, any detail that sticks out of the low poly is mi
 **Ray Distance** limits how far the projection looks for the high poly. 0 means no limit.
 
 **Cage** is Blender's own option, the same as in the render settings. Turn it on when detail is missing along the edges of a low poly with flat shading or sharp edges. Blender then makes a cage from the low poly, without gaps at the edges. It makes no difference if the whole low poly has smooth shading. The option is hidden when all the sets have their own cage objects.
+
+Cage Extrusion has no effect on the sets with cage objects, because their rays start at the cage. On the other ones, it is multiplied by the scale of the low poly. Ray Distance isn't, and it starts at the cage and not at the low poly.
+
+#### Show The Cage In The 3D View
+
+Turn on **Show Cage** to find the right values without baking. It shows the cage of the selected sets, and changes along with the options and the objects:
+
+- **Blue** is the cage, where the rays start. The bake finds what is inside it. If a part of the high poly sticks out and has its normal color, the bake misses it. Raise **Cage Extrusion** until the blue surface covers that part.
+- **Red** is where the rays end, so it only appears with a **Ray Distance**. The bake doesn't reach the parts of the high poly that look red. Raise **Ray Distance** until they are blue.
+
+The low poly hides the parts of the high poly that are below its surface. To see them, turn on **Lock** in the Baking panel, and then hide the low poly in the 3D View.
+
+If you see gaps between the blue faces, the bake misses the detail along those edges. Turn on **Cage** to close them.
+
+Nothing appears if the **Overlays** of the 3D View are turned off.
 
 ### Save The Images
 
@@ -507,7 +522,7 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | "UDIM Tiles can't share an image" | Turn off **Pack Channels**. Each mode then gets its own image. |
 | "... has a map in the alpha" | The image isn't saved, because that format would spoil it. Use the extension in the message. If the image already has another file, choose **Image > Save As** in the UV Editor. |
 | The number of cage and low-poly objects doesn't match | Add the missing cage, or deselect the cages. |
-| Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. |
+| Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. **Show Cage** [shows what the bake misses](#show-the-cage-in-the-3d-view). |
 | Parts of other objects appear in the bake | Lower **Cage Extrusion**, set a **Ray Distance**, or use **Explode**. |
 | The normal map looks inverted in another program | Change **Swizzle Coordinates** in the preferences. |
 | "... has UDIM Tiles with 8 bits" | TexTools can't save this image as `.exr`. Save it as `.png`, or set **Image depth** to 32 Bit in the preferences and bake again. |
@@ -760,6 +775,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 - Same: The Cage option, Clear Image, and the choice between an image and the active color attribute are `use_cage`, `use_clear`, and `target` in `scene.render.bake`, and Auto Save uses `Image.save()`. TexTools always bakes into a separate image when Clear Image is off, and merges it with the previous one at the end, so that anti-aliasing, Glossiness, and Curvature only change the new pixels. Vertex colors are baked into a temporary attribute, because Blender always replaces all four channels. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
 - None: Blender can't bake into a single channel. Pack Channels bakes into a separate image too, and then adds the channel to the packed one, which uses the Channel Packed alpha mode of Blender. With All, it does one bake for each channel, and replaces the image after the last one.
 - None: Blender has no operator that packs images into channels. Pack Baked Images only replaces the bake, and does the rest in the same way as Pack Channels.
+- None: Blender has no display for the cage or for the maximum ray distance. Show Cage calculates both surfaces with the rules of Blender's bake. It has no effect on the result.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers
