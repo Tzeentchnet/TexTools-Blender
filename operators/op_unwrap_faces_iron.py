@@ -37,29 +37,23 @@ def main(self, context, udim_tile, column, row):
 	bm = bmesh.from_edit_mesh(me)
 
 	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
-	bpy.ops.mesh.mark_seam(clear=True)
 
 	selected_faces = [f for f in bm.faces if f.select]
-
-	# Hard edges to seams
-	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='EDGE')
-	bpy.ops.mesh.region_to_loop()
-	bpy.ops.mesh.mark_seam(clear=False)
-
-	seams = False
-	for face in selected_faces:
-		face.select_set(True)
-		if not seams:
-			for edge in face.edges:
-				if edge.seam:
-					seams = True
-					break
-	if not seams:
+	edges = {edge for face in selected_faces for edge in face.edges}
+	border = {edge for edge in edges if sum(face.select for face in edge.link_faces) == 1}
+	if not border:
+		bpy.context.scene.tool_settings.mesh_select_mode = pre_selection_mode
 		self.report({'INFO'}, "Unwrap not possible; don't select the entire object if it is manifold")
 		return
 
+	# Set the seams without Blender's operator, which would start Live Unwrap
+	for edge in edges:
+		edge.seam = edge in border
+
+	# In the UV Editor, Unwrap would depend on the UV selection. Without an editor, it uses the faces selected in the mesh.
 	padding = utilities_ui.get_padding()
-	bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=padding)
+	with bpy.context.temp_override(area=None):
+		bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=padding)
 
 	# Move to active UDIM Tile TODO unwrap in the active UDIM Tile when implemented in Blender master (watch out for versioning)
 	uv_layers = bm.loops.layers.uv.verify()

@@ -111,6 +111,28 @@ class LayoutTools(SyncMixin, TestCase):
 		self.assertFalse(same_uvs(uvs(obj)[:4], before[:4]))
 		self.assertTrue(same_uvs(uvs(obj)[4:], before[4:]))
 
+	def test_randomize_within_bounds(self):
+		"""Rounding the movement must not take the islands out of the image"""
+		obj = patches(origins=((0.1, 0.1), (0.5, 0.5)))
+		for mode, steps in (('OFF', 0), ('INT', 0), ('STEPS', 0.1), ('STEPS', 0.3), ('STEPS', 0.5), ('STEPS', 0.7)):
+			with self.subTest(mode=mode, steps=steps):
+				moved = set()
+				for seed in range(15):
+					activate(obj)
+					select_uv_faces(obj, range(8))
+					self.run_op(
+						'uv.textools_randomize', bool_bounds=True, round_mode=mode, steps=(steps, steps), rand_seed=seed)
+					for faces in (range(4), range(4, 8)):
+						xmin, ymin, xmax, ymax = bounds(obj, faces)
+						self.assertGreaterEqual(min(xmin, ymin), -1e-5, seed)
+						self.assertLessEqual(max(xmax, ymax), 1 + 1e-5, seed)
+						offset = (xmin + xmax) / 2 - 0.5
+						moved.add(round(offset, 3))
+						if steps:
+							self.assertClose(offset / steps, round(offset / steps), 1e-3)
+				if mode == 'OFF' or 0 < steps < 0.4:
+					self.assertGreater(len(moved), 2, "the islands should still move")
+
 	def test_randomize_seed_is_reproducible(self):
 		results = []
 		for _ in range(2):
@@ -325,6 +347,42 @@ class PartialSelection(TestCase):
 		self.assertEqual(len(bpy.data.meshes), meshes)
 		self.assertEqual(len(bpy.data.objects), 1, "temporary object left behind")
 
+	def test_relax_parts_and_borders(self):
+		"""Selected faces smooth among themselves, and keep their size and center"""
+		obj = patches(origins=((0.1, 0.1),), cells=6, size=0.6)
+		activate(obj)
+		faces = [0, 1, 2, 6, 7, 8, 12, 13, 14]
+		select_uv_faces(obj, faces)
+		before = uvs(obj)
+		self.run_op('uv.textools_relax', iterations=2)
+		after = uvs(obj)
+		rest = [i for i in range(36) if i not in faces]
+		self.assertTrue(same_uvs([after[i] for i in rest], [before[i] for i in rest]), "unselected faces changed")
+		self.assertFalse(same_uvs([after[i] for i in faces], [before[i] for i in faces]))
+		self.assertClose(bounds(obj, faces), (0.1, 0.1, 0.4, 0.4), 0.02)
+		self.assertClose(after[0][2], after[7][0], 1e-6, "the relaxed faces should stay joined")
+		self.assertEqual(selected_uv_faces(obj), set(faces))
+
+	def test_relax_keeps_mode_and_selection(self):
+		a, b = patches('a', cells=3), patches('b', cells=3)
+		for active_selected in (True, False):
+			for objects in ((a,), (a, b)):
+				with self.subTest(active_selected=active_selected, objects=len(objects)):
+					activate(*objects)
+					for obj in objects:
+						select_uv_faces(obj, range(9))
+					bpy.context.view_layer.objects.active.select_set(active_selected)
+					selected = {o.name for o in bpy.context.selected_objects}
+					before = {o.name: uvs(o) for o in objects}
+					self.run_op('uv.textools_relax')
+					self.assertEqual({o.name for o in bpy.context.objects_in_mode}, {o.name for o in objects})
+					self.assertEqual({o.name for o in bpy.context.selected_objects}, selected)
+					self.assertEqual(bpy.context.view_layer.objects.active, a)
+					self.assertEqual({o.name for o in bpy.data.objects}, {'a', 'b'})
+					for obj in objects:
+						if obj.select_get() or len(objects) == 1:
+							self.assertFalse(same_uvs(uvs(obj), before[obj.name]), obj.name)
+
 	def test_unwrap_selected_only(self):
 		obj = patches(origins=((0.1, 0.1), (0.6, 0.6)), scale=(1, 0.3))
 		activate(obj)
@@ -361,8 +419,212 @@ class PartialSelection(TestCase):
 		self.assertClose(after[1][0], after[0][1])
 		self.assertClose(after[1][3], after[0][2])
 
+	def _strip(self, places, warp=0.0, angle=0.0):
+		"""Quads in a row that share their mesh edges. Each one is a UV island at the given place."""
+		n = len(places)
+		verts = [(x, y, 0) for x in range(n + 1) for y in range(2)]
+		faces = [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(n)]
+		corners = []
+		for i, (x, y) in enumerate(places):
+			c, s = math.cos(angle * i), math.sin(angle * i)
+			for u, v in ((0, 0), (0.1, warp * i), (0.1, 0.1), (0, 0.1 - warp * i)):
+				corners.append((x + u * c - v * s, y + u * s + v * c))
+		return new_mesh_object("strip", verts, faces, corners)
+
+	def test_stitch_keeps_selected_island(self):
+		"""Borders that don't match are adapted on the neighbours only"""
+		obj = self._strip(((0.6, 0.6), (0.1, 0.1), (0.4, 0.7), (0.8, 0.1)), warp=0.02, angle=0.7)
+		for i in (1, 2):
+			with self.subTest(island=i):
+				activate(obj)
+				select_uv_faces(obj, [i])
+				before = uvs(obj)
+				self.run_op('uv.textools_stitch')
+				after = uvs(obj)
+				self.assertTrue(same_uvs([after[i]], [before[i]], 1e-6), "the selected island changed")
+				for left, right in ((i - 1, i), (i, i + 1)):
+					self.assertClose(after[left][1], after[right][0], 1e-6)
+					self.assertClose(after[left][2], after[right][3], 1e-6)
+				self.assertEqual(selected_uv_faces(obj), {i})
+
+	def test_stitch_stays_joined_when_moved(self):
+		for mode in ('VERTEX', 'EDGE', 'FACE'):
+			with self.subTest(mode=mode):
+				obj = self._strip(((0.6, 0.6), (0.1, 0.1), (0.4, 0.7)))
+				activate(obj)
+				tool().uv_select_mode = mode
+				bm = edit_bmesh(obj)
+				sub('utilities.utilities_uv').select_uv_faces(bm, [bm.faces[1]])
+				self.run_op('uv.textools_stitch')
+				self.assertEqual(tool().uv_select_mode, mode)
+				self.assertEqual({f.index for f in edit_bmesh(obj).faces if f.uv_select}, {1})
+				self.run_op('transform.translate', value=(0.05, 0.02, 0))
+				after = uvs(obj)
+				self.assertClose(after[1][0], (0.15, 0.12))
+				self.assertClose(after[0][1], after[1][0])
+				self.assertClose(after[1][1], after[2][0])
+
+	def test_stitch_all(self):
+		obj = self._strip(((0.6, 0.6), (0.1, 0.1), (0.4, 0.7), (0.8, 0.1), (0.3, 0.3)), angle=1.1)
+		activate(obj)
+		for edge in edit_bmesh(obj).edges:
+			edge.seam = True
+		select_uv_faces(obj, range(5))
+		before = uvs(obj)
+		self.run_op('uv.textools_stitch')
+		after = uvs(obj)
+		self.assertTrue(same_uvs(after[:1], before[:1], 1e-6), "the first island should stay in place")
+		for i in range(4):
+			self.assertClose(after[i][1], after[i + 1][0], 1e-6)
+			self.assertClose(after[i][2], after[i + 1][3], 1e-6)
+			self.assertClose((after[i + 1][1] - after[i + 1][0]).length, 0.1)
+		for edge in edit_bmesh(obj).edges:
+			self.assertEqual(edge.seam, edge.is_boundary, "seams should be removed where islands were joined")
+
+	def test_stitch_selected_edge(self):
+		obj = self._strip(((0.6, 0.6), (0.1, 0.1), (0.4, 0.7)))
+		activate(obj)
+		select_uv_edges(obj, [(1, 1)])
+		before = uvs(obj)
+		self.run_op('uv.textools_stitch')
+		after = uvs(obj)
+		self.assertTrue(same_uvs(after[:2], before[:2]), "only the island across the selected edge should move")
+		self.assertClose(after[1][1], after[2][0])
+		self.assertClose(after[1][2], after[2][3])
+
+	def test_stitch_three_faces_on_an_edge(self):
+		verts = [(0, 0, 0), (0, 1, 0), (1, 0, 0), (1, 1, 0), (-1, 0, 0), (-1, 1, 0), (0, 0, 1), (0, 1, 1)]
+		faces = [(0, 2, 3, 1), (0, 4, 5, 1), (0, 6, 7, 1)]
+		corners = [(x + u, y + v) for x, y in ((0.1, 0.1), (0.4, 0.4), (0.7, 0.1)) for u, v in ((0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1))]
+		obj = new_mesh_object("fin", verts, faces, corners)
+		activate(obj)
+		select_uv_faces(obj, [0])
+		before = uvs(obj)
+		self.run_op('uv.textools_stitch')
+		after = uvs(obj)
+		self.assertTrue(same_uvs(after[:1], before[:1]))
+		for i in (1, 2):
+			self.assertClose(after[i][0], after[0][0])
+			self.assertClose(after[i][3], after[0][3])
+
+	def test_stitch_closed_shape(self):
+		"""The faces of a cube can't all be joined without distortion: they form a cross"""
+		with view_3d():
+			bpy.ops.mesh.primitive_cube_add()
+		obj = bpy.context.object
+		layer = obj.data.uv_layers.active.uv
+		for polygon in obj.data.polygons:
+			for i, corner in zip(polygon.loop_indices, ((0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1))):
+				layer[i].vector = Vector(corner) + Vector((0.15 * polygon.index, 0.1))
+		activate(obj)
+		select_uv_faces(obj, range(6))
+		self.run_op('uv.textools_stitch')
+		faces = uvs(obj)
+		for corners in faces:
+			for p, q in zip(corners, corners[1:] + corners[:1]):
+				self.assertClose((q - p).length, 0.1)
+		islands = sub('utilities.utilities_uv').get_islands(
+			edit_bmesh(obj), edit_bmesh(obj).loops.layers.uv.verify(), edit_bmesh(obj).faces)
+		self.assertEqual(len(islands), 1)
+
+
+class UnusualMeshes(TestCase):
+	"""The tools read the UVs through a temporary mesh, so every kind of data has to survive that"""
+
+	def _run(self, obj):
+		for name in ('relax', 'rectify', 'stitch', 'island_align_world', 'select_islands_overlap', 'select_islands_outline'):
+			with self.subTest(name):
+				activate(obj)
+				select_uv_faces(obj, range(4))
+				meshes = set(bpy.data.meshes.keys())
+				self.run_op('uv.textools_' + name)
+				self.assertEqual(obj.mode, 'EDIT')
+				self.assertEqual(set(bpy.data.meshes.keys()), meshes)
+
+	def test_shape_keys(self):
+		obj = patches()
+		obj.shape_key_add(name="Basis")
+		key = obj.shape_key_add(name="Key")
+		key.data[0].co.z = 1
+		self._run(obj)
+		bpy.ops.object.mode_set(mode='OBJECT')
+		self.assertEqual([k.name for k in obj.data.shape_keys.key_blocks], ["Basis", "Key"])
+		self.assertClose(obj.data.shape_keys.key_blocks["Key"].data[0].co, (0, 0, 1))
+
+	def test_other_uv_maps(self):
+		obj = patches()
+		names = ["UVMap", "Lightmap", "UVMap.001"]
+		for i, name in enumerate(names[1:], 1):
+			for corner in obj.data.uv_layers.new(name=name).uv:
+				corner.vector = (0.1 * i, 0.3)
+		obj.data.uv_layers.active = obj.data.uv_layers["UVMap"]
+		self._run(obj)
+		bpy.ops.object.mode_set(mode='OBJECT')
+		self.assertEqual([layer.name for layer in obj.data.uv_layers], names)
+		for i, name in enumerate(names[1:], 1):
+			for corner in obj.data.uv_layers[name].uv:
+				self.assertClose(corner.vector, (0.1 * i, 0.3))
+
+	def test_neighbours_with_stacked_uvs(self):
+		"""Two faces with the same UVs, one of them mirrored, aren't connected if the UVs of their common edge differ"""
+		verts = [(x, y, 0) for y in range(2) for x in range(3)]
+		square = [(0, 0), (1, 0), (1, 1), (0, 1)]
+		obj = new_mesh_object("mirrored", verts, [(0, 1, 4, 3), (1, 2, 5, 4)], square + square[::-1])
+		activate(obj)
+		bm = edit_bmesh(obj)
+		islands = sub('utilities.utilities_uv').get_islands(bm, bm.loops.layers.uv.active, bm.faces)
+		self.assertEqual([len(island) for island in islands], [1, 1])
+
+	def test_loose_and_hidden_parts(self):
+		obj = patches(origins=((0, 0), (0.5, 0), (0, 0.5)))
+		mesh = obj.data
+		mesh.vertices.add(3)
+		mesh.edges.add(1)
+		mesh.edges[-1].vertices = (len(mesh.vertices) - 3, len(mesh.vertices) - 2)
+		mesh.update(calc_edges_loose=True)
+		for i in range(8, 12):
+			mesh.polygons[i].hide = True
+		before = uvs(obj)
+		self._run(obj)
+		self.assertTrue(same_uvs(uvs(obj)[4:], before[4:]))
+
 
 class ViewportUnwrap(TestCase):
+	def test_live_unwrap(self):
+		"""Live Unwrap in the 3D View reacts to the seams that the tools mark"""
+		def iron():
+			tool().mesh_select_mode = (False, False, True)
+			bm = edit_bmesh(obj)
+			for f in bm.faces:
+				f.select_set(f.index < 4)
+
+		def edge_peel():
+			tool().mesh_select_mode = (False, True, False)
+			bpy.ops.mesh.select_all(action='DESELECT')
+			edit_bmesh(obj).faces[4].edges[0].select_set(True)
+
+		def straight():
+			select_uv_edges(obj, [(0, 0), (1, 0)])
+
+		for name, prepare in (
+				('unwrap_faces_iron', iron), ('unwrap_edge_peel', edge_peel), ('island_straighten_edge_loops', straight)):
+			with self.subTest(name):
+				results = []
+				for live in (False, True):
+					reset()
+					obj = patches(origins=((0.1, 0.1), (0.5, 0.5), (0.7, 0.2)), angle=0.3)
+					activate(obj)
+					prepare()
+					bmesh.update_edit_mesh(obj.data)
+					tool().use_edge_path_live_unwrap = live
+					try:
+						self.run_op('uv.textools_' + name)
+						self.assertEqual(tool().use_edge_path_live_unwrap, live)
+					finally:
+						tool().use_edge_path_live_unwrap = False
+					results.append(uvs(obj))
+				self.assertTrue(same_uvs(*results, 1e-4))
+
 	def _cylinder(self):
 		with view_3d():
 			bpy.ops.mesh.primitive_cylinder_add(vertices=12, depth=6, end_fill_type='NOTHING')
@@ -394,6 +656,44 @@ class ViewportUnwrap(TestCase):
 				xmin, ymin, xmax, ymax = bounds(obj)
 				self.assertGreaterEqual(xmin, -1e-4)
 				self.assertLessEqual(max(xmax, ymax), 1 + 1e-4)
+
+	def test_iron_uses_mesh_selection(self):
+		"""The same faces are unwrapped in both editors, whatever is selected in the UV Editor"""
+		faces = [2, 4, 5, 6, 8, 9]		# On two of the four islands
+		results = []
+		for area in (view_3d, uv_editor):
+			for sync in (False, True):
+				for uvs_selected in (False, True):
+					with self.subTest(area=area.__name__, sync=sync, uvs_selected=uvs_selected):
+						reset()
+						tool().use_uv_select_sync = sync
+						obj = self._shared_corners()
+						activate(obj)
+						if uvs_selected:
+							with uv_editor():
+								bpy.ops.uv.select_all(action='SELECT')
+						bm = edit_bmesh(obj)
+						for face in bm.faces:
+							face.select_set(face.index in faces)
+						bmesh.update_edit_mesh(obj.data)
+						before = uvs(obj)
+						with area():
+							self.assertEqual(bpy.ops.uv.textools_unwrap_faces_iron(), {'FINISHED'})
+						after = uvs(obj)
+						changed = [i for i in range(16) if not same_uvs([after[i]], [before[i]])]
+						self.assertEqual(changed, faces)
+						results.append(after)
+		for result in results[1:]:
+			self.assertTrue(same_uvs(result, results[0], 1e-4))
+
+	def _shared_corners(self):
+		"""A 4 x 4 grid with a UV island in each corner"""
+		verts = [(x + 0.2 * (y % 2), y, 0) for y in range(5) for x in range(5)]
+		faces = [(y * 5 + x, y * 5 + x + 1, y * 5 + x + 6, y * 5 + x + 5) for y in range(4) for x in range(4)]
+		corners = [
+			((x + dx + 2 * (x // 2)) / 6, (y + dy + 2 * (y // 2)) / 6)
+			for y in range(4) for x in range(4) for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1))]
+		return new_mesh_object("grid", verts, faces, corners)
 
 	def test_iron(self):
 		with view_3d():

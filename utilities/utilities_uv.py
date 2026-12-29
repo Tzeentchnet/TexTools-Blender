@@ -2,14 +2,15 @@ import bpy
 import bmesh
 import math
 import mathutils
+import numpy as np
 
+from collections import defaultdict
 from mathutils import Vector
 from .. import settings
 from . import utilities_ui
 
 
 precision = 5
-multi_object_loop_stop = False
 
 
 # With UV Sync Selection disabled, the UV selection lives in three flags that have to agree with each other:
@@ -36,9 +37,16 @@ def set_selected_faces(faces):
 
 def select_uv_faces(bm, faces):
 	"""Select the UVs of the faces as if they had been picked in the UV Editor, thus respecting its Sticky Selection Mode"""
+	uv_select(bm, faces=faces)
+
+
+def uv_select(bm, **elements):
+	"""Select UV elements like the UV Editor. Accepts loop_verts, loop_edges and faces.
+
+	Don't use uv_select_flush_shared() to add the UVs at the same place: it gives wrong results in Blender 5.2 and 5.3."""
 	sync_valid = bm.uv_select_sync_valid
 	bm.uv_select_sync_valid = True	# Requirement of uv_select_foreach_set(), even if UV Sync Selection is disabled
-	bm.uv_select_foreach_set(True, faces=faces, sticky_select_mode=bpy.context.scene.tool_settings.uv_sticky_select_mode)
+	bm.uv_select_foreach_set(True, sticky_select_mode=bpy.context.scene.tool_settings.uv_sticky_select_mode, **elements)
 	bm.uv_select_sync_valid = sync_valid
 
 
@@ -76,8 +84,6 @@ def multi_object_loop(func, *args, need_results=False, **kwargs):
 			return results
 
 	else:
-		global multi_object_loop_stop
-		multi_object_loop_stop = False
 		premode = bpy.context.active_object.mode
 
 		bpy.ops.object.mode_set(mode='EDIT', toggle=False)
@@ -89,8 +95,6 @@ def multi_object_loop(func, *args, need_results=False, **kwargs):
 			results = []
 
 		for ob in unique_selected_obs:
-			if multi_object_loop_stop:
-				break
 			bpy.context.view_layer.objects.active = ob
 			bpy.ops.object.mode_set(mode='EDIT', toggle=False)
 			if "ob_num" in kwargs:
@@ -197,10 +201,7 @@ def selection_restore(bm=None, uv_layers=None, restore_seams=False):
 
 	# Restore seams
 	if restore_seams:
-		bpy.ops.mesh.select_all(action='SELECT')
-		bpy.ops.mesh.mark_seam(clear=True)
-		for edge in settings.seam_edges:
-			edge.seam = True
+		set_seams(bm, settings.seam_edges)
 
 	bpy.ops.mesh.select_all(action='DESELECT')
 
@@ -231,6 +232,14 @@ def selection_restore(bm=None, uv_layers=None, restore_seams=False):
 
 	bpy.context.view_layer.update()
 	bpy.ops.object.mode_set(mode=mode)
+
+
+def set_seams(bm, seam_edges):
+	"""Mark the given edges as seams, and only them.
+
+	Blender's Mark Seam operator would unwrap all the islands again if Live Unwrap is enabled in the 3D View."""
+	for edge in bm.edges:
+		edge.seam = edge in seam_edges
 
 
 def selected_unique_objects_in_mode_with_uv():
@@ -376,58 +385,174 @@ def get_center(group, bm, uv_layers, are_loops=False):
 	return total / n
 
 
-def is_uv_connected(uv_a, uv_b):
-	# Same limit as Blender's (STD_UV_CONNECT_LIMIT)
-	return uv_a == uv_b or (abs(uv_a.x - uv_b.x) < 0.0001 and abs(uv_a.y - uv_b.y) < 0.0001)
+UV_CONNECT_LIMIT = 0.0001	# Same limit as Blender's (STD_UV_CONNECT_LIMIT)
+
+
+class Corners:
+	"""The face corners (loops) of a BMesh as NumPy arrays, in the order of its faces.
+
+	In Edit Mode, UVs can't be read in bulk. Going through a temporary mesh is still many times faster than a Python loop."""
+
+	def __init__(self, bm, uv_layers, triangles=False):
+		bm.faces.index_update()
+		mesh = bpy.data.meshes.new("TexTools Corners")
+		try:
+			bm.to_mesh(mesh)
+			count = len(mesh.loops)
+			self.uv = np.empty((count, 2), np.float32)
+			mesh.uv_layers[uv_layers.name].uv.foreach_get("vector", self.uv.ravel())
+			self.vert = np.empty(count, np.int32)
+			mesh.attributes[".corner_vert"].data.foreach_get("value", self.vert)
+			self.edge = np.empty(count, np.int32)
+			mesh.attributes[".corner_edge"].data.foreach_get("value", self.edge)
+			start = np.empty(len(mesh.polygons), np.int32)
+			mesh.polygons.foreach_get("loop_start", start)
+			if triangles:
+				mesh.calc_loop_triangles()
+				self.triangles = np.empty((len(mesh.loop_triangles), 3), np.int32)
+				mesh.loop_triangles.foreach_get("loops", self.triangles.ravel())
+		finally:
+			bpy.data.meshes.remove(mesh)
+
+		self.face_count = len(start)
+		# Face of each corner, and the corner that follows it in that face
+		self.face = np.repeat(np.arange(self.face_count), np.diff(start, append=count))
+		self.next = np.arange(1, count + 1)
+		self.next[start[1:] - 1] = start[:-1]
+		if count:
+			self.next[-1] = start[-1]
+
+	def of_faces(self, faces):
+		"""Corners of the given faces"""
+		chosen = np.zeros(self.face_count, bool)
+		chosen[[face.index for face in faces]] = True
+		return np.flatnonzero(chosen[self.face])
+
+	def is_connected(self, a, b):
+		"""Tell which pairs of corners have the same UV coordinates"""
+		return (np.abs(self.uv[a] - self.uv[b]) < UV_CONNECT_LIMIT).all(axis=1)
+
+	def edge_sides(self, corners):
+		"""Find the mesh edges between the faces of the given corners.
+
+		A corner stands for the edge that leads to the next corner. Returns the corners on both sides of the edges."""
+		a, b = pairs_with_same_value(self.edge[corners])
+		return corners[a], corners[b]
+
+	def edge_ends(self, a, b):
+		"""For the corners on both sides of mesh edges, returns the pairs of corners at the first and at the second end"""
+		a_end, b_end = self.next[a], self.next[b]
+		opposite = self.vert[a] != self.vert[b]		# The usual case, unless one of the faces is flipped
+		return (a, np.where(opposite, b_end, b)), (a_end, np.where(opposite, b, b_end))
+
+	def uv_edge_ends(self, corners):
+		"""The edge_ends() of the given corners, only where the faces are connected in the UV map too"""
+		start, end = self.edge_ends(*self.edge_sides(corners))
+		connected = self.is_connected(*start) & self.is_connected(*end)
+		return tuple(a[connected] for a in start), tuple(a[connected] for a in end)
+
+	def uv_verts(self, corners):
+		"""Pairs of the given corners that share a UV vertex. All of them can be reached through these pairs."""
+		u, v = self.uv[corners].T
+		corners = corners[np.lexsort((v, u, self.vert[corners]))]
+		same_vert = self.vert[corners[:-1]] == self.vert[corners[1:]]
+		same = same_vert & (self.uv[corners[:-1]] == self.uv[corners[1:]]).all(axis=1)
+		pairs = [(corners[:-1][same], corners[1:][same])]
+
+		# Different coordinates within the limit: compare each one with those that follow it
+		unique = corners[np.concatenate(([True], ~same))] if len(corners) else corners
+		first, step = np.arange(len(unique)), 1
+		while True:
+			first = first[first + step < len(unique)]
+			a, b = unique[first], unique[first + step]
+			near = (self.vert[a] == self.vert[b]) & (self.uv[b, 0] - self.uv[a, 0] < UV_CONNECT_LIMIT)
+			if not near.any():
+				break
+			first, a, b = first[near], a[near], b[near]
+			connected = self.is_connected(a, b)
+			pairs.append((a[connected], b[connected]))
+			step += 1
+		return tuple(np.concatenate(side) for side in zip(*pairs))
+
+
+def pairs_with_same_value(values):
+	"""Returns the index pairs of all the elements that have the same value"""
+	order = np.argsort(values, kind='stable')
+	values = values[order]
+	pairs = [(order[:0], order[:0])]
+	first, step = np.arange(len(values)), 1
+	while True:
+		first = first[first + step < len(values)]
+		first = first[values[first] == values[first + step]]
+		if not len(first):
+			break
+		pairs.append((order[first], order[first + step]))
+		step += 1
+	return tuple(np.concatenate(side) for side in zip(*pairs))
+
+
+def connected_groups(count, a, b):
+	"""Join the elements 0 to count-1 through the pairs (a, b). Returns the lowest element of its group for each one."""
+	group = np.arange(count)
+	while True:
+		group_a, group_b = group[a], group[b]
+		apart = group_a != group_b
+		if not apart.any():
+			return group
+		a, b, group_a, group_b = a[apart], b[apart], group_a[apart], group_b[apart]
+		np.minimum.at(group, np.maximum(group_a, group_b), np.minimum(group_a, group_b))
+		while True:		# Lead every element directly to the lowest one
+			lowest = group[group]
+			if np.array_equal(lowest, group):
+				break
+			group = lowest
+
+
+def group_faces(faces, groups):
+	"""Returns a set of faces per group, sorted by the first face of each one"""
+	islands = defaultdict(set)
+	groups = groups.tolist()
+	for face in faces:
+		islands[groups[face.index]].add(face)
+	return [islands[group] for group in sorted(islands)]
 
 
 def get_islands(bm, uv_layers, faces):
 	"""Returns the groups of faces, among the given ones, that are joined by UV edges"""
-	for face in bm.faces:
-		face.tag = False
 	faces = list(faces)
-	for face in faces:
-		face.tag = True
+	if not faces:
+		return []
+	corners = Corners(bm, uv_layers)
+	(a, b), _ = corners.uv_edge_ends(corners.of_faces(faces))
+	return group_faces(faces, connected_groups(corners.face_count, corners.face[a], corners.face[b]))
 
-	islands = []
-	for face in faces:
-		if not face.tag:
-			continue
 
-		# Tag first element in island (don`t add again)
-		face.tag = False
-		island = {face}
+def get_linked_groups(bm, corners):
+	"""Returns the lowest face of its entire UV island for each face, and -1 for the faces that the UV Editor doesn't show.
 
-		# Container collector of island elements
-		parts_of_island = [face]
+	The islands are the same as in Blender's Select Linked, which also joins faces that only share a UV vertex."""
+	sync = bpy.context.scene.tool_settings.use_uv_select_sync
+	visible = [f for f in bm.faces if not f.hide and (sync or f.select)]
+	a, b = corners.uv_verts(corners.of_faces(visible))
+	groups = np.full(corners.face_count, -1)
+	indices = [f.index for f in visible]
+	groups[indices] = connected_groups(corners.face_count, corners.face[a], corners.face[b])[indices]
+	return groups
 
-		# Blank list == all faces of the island taken
-		while parts_of_island:
-			temp = []
-			for f in parts_of_island:
-				# Running through all the neighboring faces
-				for l in f.loops:
-					link_face = l.link_loop_radial_next.face
-					if not link_face.tag:  # Skip appended
-						continue
 
-					for ll in link_face.loops:
-						if not ll.face.tag:
-							continue
-						# If the coordinates of the vertices of adjacent faces on the uv match,
-						# then this is part of the island, and we append face to the list
-						if not is_uv_connected(ll[uv_layers].uv, l[uv_layers].uv):
-							continue
-						if is_uv_connected(l.link_loop_next[uv_layers].uv, ll.link_loop_prev[uv_layers].uv) or \
-							is_uv_connected(ll.link_loop_next[uv_layers].uv, l.link_loop_prev[uv_layers].uv):  # Skip non-manifold
-							temp.append(ll.face)
-							ll.face.tag = False
+def getSelectionIslands(bm, uv_layers, extend_selection_to_islands=False, selected_faces=None):
+	"""Returns the selected faces grouped by the UV island they belong to, or all the faces of these islands"""
+	if selected_faces is None:
+		selected_faces = get_selected_uv_faces(bm, uv_layers, rtype=set)
+	if not selected_faces:
+		return []
 
-			island.update(temp)
-			parts_of_island = temp
-
-		islands.append(island)
-	return islands
+	groups = get_linked_groups(bm, Corners(bm, uv_layers))
+	if extend_selection_to_islands:
+		selected_groups = np.unique(groups[[f.index for f in selected_faces]])
+		included = (np.isin(groups, selected_groups) & (groups >= 0)).tolist()
+		selected_faces = [f for f in bm.faces if included[f.index]]
+	return group_faces(selected_faces, groups)
 
 
 def get_selected_islands(bm, uv_layers, selected=True, extend_selection_to_islands=False):
@@ -442,70 +567,6 @@ def get_selected_islands(bm, uv_layers, selected=True, extend_selection_to_islan
 		selected_faces = get_selected_uv_faces(bm, uv_layers, rtype=set)
 		islands = [island for island in islands if not selected_faces.isdisjoint(island)]
 	return islands
-
-
-def getLinkedFaces(bm):
-	"""Extend the UV selection to entire islands and return their faces"""
-	bpy.ops.uv.select_linked()
-	return {f for f in bm.faces if f.select and f.loops[0].uv_select_vert}
-
-
-def getFacesIslands(bm, uv_layers, faces, islands, disordered_island_faces):
-	for face in faces:
-		if face in disordered_island_faces:
-			bpy.ops.uv.select_all(action='DESELECT')
-			face.loops[0].uv_select_vert_set(True)
-
-			islandFaces = getLinkedFaces(bm).intersection(disordered_island_faces)
-			disordered_island_faces.difference_update(islandFaces)
-
-			islands.append(islandFaces)
-			if not disordered_island_faces:
-				break
-
-
-def getSelectionIslands(bm, uv_layers, extend_selection_to_islands=False, selected_faces=None):
-	if selected_faces is None:
-		selected_faces = get_selected_uv_faces(bm, uv_layers, rtype=set)
-	if not selected_faces:
-		return []
-
-	# Select islands
-	if extend_selection_to_islands:
-		disordered_island_faces = getLinkedFaces(bm)
-	else:
-		disordered_island_faces = selected_faces.copy()
-
-	# Collect UV islands
-	islands = []
-
-	getFacesIslands(bm, uv_layers, selected_faces, islands, disordered_island_faces)
-
-	# Restore selection
-	bpy.ops.uv.select_all(action='DESELECT')
-	set_selected_faces(selected_faces)
-	
-	return islands
-
-
-def getSelectedUnselectedIslands(bm, uv_layers, selected_faces, target_faces):
-	# Collect selected UV islands
-	selected_islands = []
-	disordered_islands_selected = getLinkedFaces(bm)
-	target_faces.difference_update(disordered_islands_selected)
-
-	getFacesIslands(bm, uv_layers, selected_faces, selected_islands, disordered_islands_selected)
-
-	# Collect target UV islands
-	target_islands = []
-	bpy.ops.uv.select_all(action='DESELECT')
-	for f in target_faces:
-		f.loops[0].uv_select_vert_set(True)
-	disordered_islands_targets = getLinkedFaces(bm)
-
-	getFacesIslands(bm, uv_layers, target_faces, target_islands, disordered_islands_targets)
-
-	return selected_islands, target_islands
 
 
 def find_min_rotate_angle(angle):

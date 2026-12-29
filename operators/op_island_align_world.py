@@ -1,6 +1,6 @@
 import bpy
 import bmesh
-import numpy as np
+import math
 
 from mathutils import Vector
 from ..utilities import utilities_uv
@@ -150,18 +150,18 @@ def align_island(self, me, bm, uv_layers, faces, loops, x=0, y=1, flip_x=False, 
 			
 			delta_uvs = uv1 - uv0
 
-			a0 = np.arctan2(delta_verts.y, delta_verts.x)
-			a1 = np.arctan2(delta_uvs.y, delta_uvs.x)
+			a0 = math.atan2(delta_verts.y, delta_verts.x)
+			a1 = math.atan2(delta_uvs.y, delta_uvs.x)
 
-			a_delta = np.arctan2(np.sin(a0-a1), np.cos(a0-a1))
+			a_delta = math.atan2(math.sin(a0-a1), math.cos(a0-a1))
 
-			# Consolidation (np.arctan2 gives the lower angle between -Pi and Pi, this triggers errors when using the average avg_angle /= n_edges for rotation angles close to Pi)
+			# Consolidation (math.atan2 gives the lower angle between -Pi and Pi, this triggers errors when using the average avg_angle /= n_edges for rotation angles close to Pi)
 			if n_edges > 1:
 				if abs( (avg_angle / (n_edges-1)) - a_delta ) > 3.12:
 					if a_delta > 0:
-						avg_angle += (a_delta - np.pi*2)
+						avg_angle += (a_delta - math.pi*2)
 					else:
-						avg_angle += (a_delta + np.pi*2)
+						avg_angle += (a_delta + math.pi*2)
 				else:
 					avg_angle += a_delta
 			else:
@@ -173,13 +173,13 @@ def align_island(self, me, bm, uv_layers, faces, loops, x=0, y=1, flip_x=False, 
 	avg_angle /= n_edges
 
 	if avg_angle:
-		matrix = np.array([[np.cos(avg_angle), -np.sin(avg_angle)], [np.sin(avg_angle), np.cos(avg_angle)]])
+		cos, sin = math.cos(avg_angle), math.sin(avg_angle)
 		vec_origin = utilities_uv.get_center(faces, bm, uv_layers)
 
 		for face in faces:
 			for loop in face.loops:
 				uvs0 = loop[uv_layers].uv - vec_origin
-				loop[uv_layers].uv = (vec_origin.x + matrix[0][0]*uvs0.x + matrix[0][1]*uvs0.y, vec_origin.y + matrix[1][0]*uvs0.x + matrix[1][1]*uvs0.y)
+				loop[uv_layers].uv = (vec_origin.x + cos*uvs0.x - sin*uvs0.y, vec_origin.y + sin*uvs0.x + cos*uvs0.y)
 
 		if self.bool_face:
 			bmesh.update_edit_mesh(me, loop_triangles=False)

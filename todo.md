@@ -1,6 +1,6 @@
 # To Do
 
-Proposed future work for TexTools. The sections run from most to least urgent, and so do the items in the first three. Nothing here is decided or scheduled.
+Proposed future work for TexTools. The sections run from most to least urgent, and so do the items in the first two. Nothing here is decided or scheduled.
 
 The list comes from an audit of the add-on in December 2026 and from the open issues of the [upstream repository](https://github.com/franMarz/TexTools-Blender/issues). Numbers such as [#237](https://github.com/franMarz/TexTools-Blender/issues/237) link to those issues.
 
@@ -9,26 +9,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 - [ ] **Test Blender 5.0 and 5.1, or stop supporting them.** The manifest allows 5.0 and later, but the tests have only run on 5.2 and 5.3. If nobody can test the older versions, raise `blender_version_min` to 5.2.0.
 - [ ] **Test by hand what the automated tests can't.** This means baking on the GPU, and selecting UVs with the mouse before using a tool.
 - [ ] **Decide where users report problems.** The website in the manifest and the "GIT Code" button in the preferences lead to the upstream repository, and issues are turned off in this one.
-
-## Bugs
-
-All of these were reproduced on Blender 5.2 and 5.3, except the timings, which are from 5.3.
-
-- [ ] **Iron Faces moves islands that aren't selected** when Live Unwrap is on in the 3D View. Turn Live Unwrap off while the tool runs. Check Edge Peel too, because it also marks seams. See [op_unwrap_faces_iron.py](operators/op_unwrap_faces_iron.py) and [#239](https://github.com/franMarz/TexTools-Blender/issues/239).
-- [ ] **Relax leaves Edit Mode and deselects everything** if the active object isn't selected. See [op_relax.py](operators/op_relax.py) and [#237](https://github.com/franMarz/TexTools-Blender/issues/237).
-- [ ] **Overlap leaves only one island unselected in total.** With several stacks, it should leave one in each, so that you can move all the duplicates away at once. See [op_select_islands_overlap.py](operators/op_select_islands_overlap.py).
-- [ ] **Stitch, Rectify, and Relax are slow with many islands.** Blender doesn't respond while they run. The times below are with everything selected.
-
-  | Tool | Faces | Islands | Time |
-  | --- | --- | --- | --- |
-  | Stitch | 10,000 | 25 | 1.8 s |
-  | Stitch | 10,000 | 100 | 23 s |
-  | Rectify | 90,000 | 100 | 4.7 s |
-  | Rectify | 90,000 | 900 | 24 s |
-  | Relax | 90,000 | 100 | 3.8 s |
-  | Relax | 90,000 | 2,500 | 40 s |
-
-- [ ] **Randomize can move islands out of the image** with Round Mode set to Steps, even if Within Image Bounds is on. It happened with steps of 0.5 and 0.7, but not with 0.1 or 0.3. See [op_randomize.py](operators/op_randomize.py).
 
 ## Baking
 

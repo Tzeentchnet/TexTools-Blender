@@ -45,23 +45,27 @@ def rectify(self, context, me=None, bm=None, uv_layers=None):
 		bm = bmesh.from_edit_mesh(me)
 		uv_layers = bm.loops.layers.uv.verify()
 
-	# Store selection
-	faces_loops = utilities_uv.selection_store(bm, uv_layers, return_selected_faces_loops=True)
+	faces_loops = {}
+	for face in bm.faces:
+		if face.select:
+			loops = [loop for loop in face.loops if loop.uv_select_vert]
+			if loops:
+				faces_loops[face] = loops
 
 	# Find selection islands
-	islands = utilities_uv.getSelectionIslands(bm, uv_layers, selected_faces=set(faces_loops.keys()))
+	islands = utilities_uv.getSelectionIslands(bm, uv_layers, selected_faces=faces_loops.keys())
 
+	bm.edges.index_update()
+	edge_lengths = [None] * len(bm.edges)
 	for island in islands:
-		bpy.ops.uv.select_all(action='DESELECT')
-		utilities_uv.set_selected_faces(island)
-		main(me, bm, uv_layers, island, faces_loops)
-	
-	# Restore selection
-	utilities_uv.selection_restore(bm, uv_layers)
+		main(me, bm, uv_layers, island, faces_loops, edge_lengths=edge_lengths)
+
+	bmesh.update_edit_mesh(me, loop_triangles=False, destructive=False)
 
 
 
-def main(me, bm, uv_layers, selFacesMix, faces_loops, return_discarded_faces=False):
+def main(me, bm, uv_layers, selFacesMix, faces_loops, return_discarded_faces=False, edge_lengths=None):
+	"""edge_lengths: filled with the average length of the edge loops, to reuse it for the next island of the same mesh"""
 
 	filteredVerts, selFaces, vertsDict, discarded_faces = ListsOfVerts(bm, uv_layers, selFacesMix, faces_loops)   
 
@@ -136,9 +140,7 @@ def main(me, bm, uv_layers, selFacesMix, faces_loops, return_discarded_faces=Fal
 		
 		ShapeFace(uv_layers, targetFace, vertsDict)
 		
-		FollowActiveUV(me, targetFace, selFaces)
-
-		bmesh.update_edit_mesh(me, loop_triangles=False)
+		FollowActiveUV(bm, targetFace, selFaces, edge_lengths)
 
 		if return_discarded_faces:
 			return discarded_faces
@@ -298,24 +300,13 @@ def MakeUvFaceEqualRectangle(vertsDict, leftUp, rightUp, rightDown, leftDown, st
 
 
 
-def FollowActiveUV(me, f_act, faces):
-	bm = bmesh.from_edit_mesh(me)
+def FollowActiveUV(bm, f_act, faces, edge_lengths=None):
 	uv_act = bm.loops.layers.uv.active
-	
-	# our own local walker
-	def walk_face_init(faces, f_act):
-		# first tag all faces True (so we dont uvmap them)
-		for f in bm.faces:
-			f.tag = True
-		# then tag faces arg False
-		for f in faces:
-			f.tag = False
-		# tag the active face True since we begin there
-		f_act.tag = True
 
+	# our own local walker
 	def walk_face(f):
-		# all faces in this list must be tagged
-		f.tag = True
+		remaining = set(faces)
+		remaining.discard(f)
 		faces_a = [f]
 		faces_b = []
 
@@ -326,9 +317,9 @@ def FollowActiveUV(me, f_act, faces):
 					if l_edge.is_manifold == True and l_edge.seam == False:
 						l_other = l.link_loop_radial_next
 						f_other = l_other.face
-						if not f_other.tag:
+						if f_other in remaining:
 							yield (f, l, f_other)
-							f_other.tag = True
+							remaining.remove(f_other)
 							faces_b.append(f_other)
 			# swap
 			faces_a, faces_b = faces_b, faces_a
@@ -418,9 +409,10 @@ def FollowActiveUV(me, f_act, faces):
 
 
 	# Calculate average length per loop if needed
-	bm.edges.index_update()
-	edge_lengths = [None]*len(bm.edges)
-	
+	if edge_lengths is None:
+		bm.edges.index_update()
+		edge_lengths = [None]*len(bm.edges)
+
 	for f in faces:
 		# we know its a quad
 		l_quad = f.loops[:] 
@@ -445,7 +437,6 @@ def FollowActiveUV(me, f_act, faces):
 				edge_length_store[0] = edge_length_accum / edge_length_total
 
 
-	walk_face_init(faces, f_act)
 	for f_triple in walk_face(f_act):
 		apply_uv(*f_triple)
 

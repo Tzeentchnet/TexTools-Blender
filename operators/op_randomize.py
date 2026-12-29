@@ -19,7 +19,7 @@ class op(bpy.types.Operator):
 	bool_face: bpy.props.BoolProperty(name="Per Face", default=False)
 	round_mode: bpy.props.EnumProperty(name="Round Mode", default='OFF', items=(('OFF', "Off", ""), ('INT', "Int", ""), ('STEPS', "Steps", "")))
 	steps: bpy.props.FloatVectorProperty(
-		name="Steps", description="Incorrectly works with Within Image Bounds",
+		name="Steps", description="Move by multiples of these distances",
 		default=(0, 0), min=0, max=10, soft_min=0, soft_max=1, size=2, subtype='XYZ')
 	strength: bpy.props.FloatVectorProperty(name="Strength", default=(1, 1), min=-10, max=10, soft_min=0, soft_max=1, size=2, subtype='XYZ')
 	rotation: bpy.props.FloatProperty(
@@ -63,20 +63,20 @@ class op(bpy.types.Operator):
 			layout.prop(self, prop)
 
 	def execute(self, context):
-		udim_tile = 1001
 		column = row = 0
 		if self.bool_bounds:
-			udim_tile, column, row = utilities_uv.get_UDIM_tile_coords(bpy.context.active_object)
+			_, column, row = utilities_uv.get_UDIM_tile_coords(bpy.context.active_object)
 
-		return main(self, context, udim_tile=udim_tile, column=column, row=row)
+		return main(self, context, column=column, row=row)
 
 	def invoke(self, context, event):
 		wm = context.window_manager
 		return wm.invoke_props_dialog(self)
 
 
-def main(self, context, udim_tile=1001, column=0, row=0):
+def main(self, context, column=0, row=0):
 	counter = 0
+	tile_offset = Vector((column, row)) if self.bool_bounds else Vector((0, 0))
 	selected_obj = utilities_uv.selected_unique_objects_in_mode_with_uv()
 	for e1, obj in enumerate(selected_obj, start=100):
 		me = obj.data
@@ -151,7 +151,7 @@ def main(self, context, udim_tile=1001, column=0, row=0):
 			else:
 				move = Vector((self.strength.x, self.strength.y))
 
-			if not (move.x or move.y):
+			if not (move.x or move.y or tile_offset.x or tile_offset.y):
 				continue
 
 			random.seed(seed+3)
@@ -161,22 +161,14 @@ def main(self, context, udim_tile=1001, column=0, row=0):
 
 			randmove = Vector((rand_move_x, rand_move_y)) * move
 
-			if self.round_mode == 'INT':
-				randmove = Vector([round(i) for i in randmove])
-			elif self.round_mode == 'STEPS':
-				# TODO bool_bounds for steps
-				if self.steps.x > 1e-05:
-					randmove.x = round_threshold(randmove.x, self.steps.x)
-				if self.steps.y > 1e-05:
-					randmove.y = round_threshold(randmove.y, self.steps.y)
+			if self.round_mode != 'OFF':
+				steps = self.steps if self.round_mode == 'STEPS' else (1, 1)
+				for i, step in enumerate(steps):
+					if step > 1e-05:
+						limit = abs(move[i]) if self.bool_bounds else math.inf
+						randmove[i] = round_threshold(randmove[i], step, limit)
 
-				# if self.bool_bounds:
-				# 	pass
-
-			if (not self.bool_bounds) or udim_tile == 1001:
-				utilities_uv.translate_island(f, uv_layers, randmove)
-			else:
-				utilities_uv.translate_island(f, uv_layers, delta=randmove + Vector((column, row)))
+			utilities_uv.translate_island(f, uv_layers, randmove + tile_offset)
 
 		bmesh.update_edit_mesh(me, loop_triangles=False, destructive=False)
 
@@ -187,5 +179,9 @@ def main(self, context, udim_tile=1001, column=0, row=0):
 	return {'CANCELLED'}
 
 
-def round_threshold(a, min_clip):
-	return round(float(a) / min_clip) * min_clip
+def round_threshold(a, min_clip, limit=math.inf):
+	"""Round to a multiple of min_clip that isn't further from 0 than the limit"""
+	steps = round(float(a) / min_clip)
+	if abs(steps) * min_clip > limit + 1e-06:
+		steps -= math.copysign(1, steps)
+	return steps * min_clip

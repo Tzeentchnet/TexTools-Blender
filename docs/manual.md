@@ -220,6 +220,8 @@ The colors in the picture come from **Display Stretch** in the overlays of the U
 2. Select the border edges of the island that should stay in place.
 3. Click **Stitch**. The island on the other side of these edges moves next to it.
 
+The selected island keeps its shape, and the other one is adjusted where its border doesn't fit. If you select edges of several islands, the one with the lowest face number stays in place.
+
 ![Two islands before and after Stitch](ui/stitch.png)
 
 ### Unwrap A Pipe With Edge Peel
@@ -266,7 +268,7 @@ In Edit Mode, both buttons use the selected faces. In Object Mode, they use the 
 | Button | What it selects |
 | --- | --- |
 | **Similar** | The islands with the same topology as the selected one. Select a single island first. |
-| **Overlap** | All the islands that lie on top of others, except one, so you can move the rest away. With several stacks, still only one island in total stays unselected. Faces without any UV area can be included. |
+| **Overlap** | The islands that lie on top of others, except one of each stack, so you can move the duplicates away. An island that overlaps itself stays selected. Faces without any UV area can be included. |
 | **Flipped** | The faces with mirrored UVs. |
 | **Zero** | The faces without any UV area, which cause errors in bakes. |
 | **Bounds** | The outer edges of the selected islands. |
@@ -575,7 +577,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 - Similar: Crop, Fill, and Centralize overlap with `bpy.ops.uv.pack_islands` plus transform scaling; TexTools adds fixed 0-1 framing, UDIM-aware placement, and fit presets.
 - Similar: Relax overlaps with Blender's UV relax and `bpy.ops.uv.minimize_stretch` style workflows; TexTools exposes iterative smoothing and area preservation in one operator.
 - Similar: Unwrap overlaps with `bpy.ops.uv.unwrap`; TexTools keeps the unselected region in place and can limit the result to the U or V axis.
-- Same or similar: Stitch wraps `bpy.ops.uv.stitch`; TexTools prepares island outline selections and restores the moved selection.
+- Similar: Stitch overlaps with `bpy.ops.uv.stitch`; TexTools works from the selected border edges and leaves that island as it is.
 - Partial: Rectify, Randomize, Straight, and Split Bevel use custom UV geometry logic that has no single matching Blender 5 base operator.
 
 ### Island Alignment Tools
@@ -600,14 +602,14 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
 | Similar<br>*Select similar* | `uv.textools_select_islands_identical` | [op_select_islands_identical.py](../operators/op_select_islands_identical.py) | Selects UV islands with topology similar to the current UV selection. |
-| Overlap<br>*Select Overlap* | `uv.textools_select_islands_overlap` | [op_select_islands_overlap.py](../operators/op_select_islands_overlap.py) | Selects all overlapping UV islands except one. Only one island stays unselected, even with several groups of overlaps. |
+| Overlap<br>*Select Overlap* | `uv.textools_select_islands_overlap` | [op_select_islands_overlap.py](../operators/op_select_islands_overlap.py) | Selects overlapping UV islands, except one of each stack. The unselected ones don't overlap each other. |
 | Bounds<br>*Select Island outline* | `uv.textools_select_islands_outline` | [op_select_islands_outline.py](../operators/op_select_islands_outline.py) | Reduces the current UV selection to island boundary edges. |
 | Flipped<br>*Select Flipped* | `uv.textools_select_islands_flipped` | [op_select_islands_flipped.py](../operators/op_select_islands_flipped.py) | Detects and selects flipped UV faces across all polygons of the selected objects, including hidden polygons. |
 | Zero<br>*Select Degenerate* | `uv.textools_select_zero` | [op_select_zero.py](../operators/op_select_zero.py) | Detects zero-area UV triangles across selected objects, including hidden polygons. The `precision` option controls the zero-area threshold. |
 
 **Related Blender tools**
 
-- Similar: Overlap wraps `bpy.ops.uv.select_overlap`; TexTools keeps it available in the TexTools island-selection group.
+- Similar: Overlap builds on `bpy.ops.uv.select_overlap`; TexTools leaves one island of each stack unselected.
 - Similar: Bounds overlaps with `bpy.ops.uv.seams_from_islands`; TexTools turns island boundaries into the active selection and restores prior seams.
 - Partial: Similar, Flipped, and Zero use custom topology, orientation, and zero-area tests that do not have a single matching Blender 5 UV operator.
 

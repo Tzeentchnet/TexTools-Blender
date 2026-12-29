@@ -78,7 +78,6 @@ def unwrap_edges_pipe(self, context, padding):
 		return
 
 	bpy.ops.mesh.select_linked(delimit=set())
-	bpy.ops.mesh.mark_seam(clear=True)
 	selected_faces = {face for face in bm.faces if face.select}
 
 	if not selected_faces:
@@ -86,8 +85,10 @@ def unwrap_edges_pipe(self, context, padding):
 		self.report({'INFO'}, "It's not possible to perform the unwrap on loose edges" )
 		return
 
-	for edge in selected_edges:
-		edge.seam = True
+	# Set the seams without Blender's operator, which would start Live Unwrap
+	for edge in bm.edges:
+		if edge.select:
+			edge.seam = edge in selected_edges
 
 	# "Follow active quad" kind of unwrap
 	bpy.context.scene.tool_settings.use_uv_select_sync = False
@@ -115,7 +116,7 @@ def unwrap_edges_pipe(self, context, padding):
 		while count > 0:
 			if count == 3:
 				unrectified_faces = op_rectify.main(me, bm, uv_layers, island, face_loops, return_discarded_faces=True)
-				rectified_faces = island.difference(unrectified_faces)
+				rectified_faces = sorted(island.difference(unrectified_faces), key=lambda f: f.index)
 				for face in unrectified_faces:
 					face.select_set(False)
 			else:

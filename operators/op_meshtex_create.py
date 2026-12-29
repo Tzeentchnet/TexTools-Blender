@@ -29,7 +29,7 @@ class op(bpy.types.Operator):
 
 
 
-def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_unselected=True, restore_selected=False):
+def create_uv_mesh(self, context, obj):
 	# New object management
 	mode = bpy.context.active_object.mode
 	bpy.ops.object.mode_set(mode='OBJECT')
@@ -50,11 +50,10 @@ def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_u
 			for i in range(len(mesh_obj.data.shape_keys.key_blocks)):
 				bpy.context.object.active_shape_key_index = 0
 				bpy.ops.object.shape_key_remove(all=False)
-	if sk_create:
-		mesh_obj.shape_key_add(name="model", from_mix=True)
-		mesh_obj.shape_key_add(name="uv", from_mix=True)
-		mesh_obj.active_shape_key_index = 1
-		bpy.context.active_object.active_shape_key.value = 1
+	mesh_obj.shape_key_add(name="model", from_mix=True)
+	mesh_obj.shape_key_add(name="uv", from_mix=True)
+	mesh_obj.active_shape_key_index = 1
+	bpy.context.active_object.active_shape_key.value = 1
 
 	bpy.ops.object.mode_set(mode='EDIT')
 
@@ -82,31 +81,12 @@ def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_u
 		bpy.context.view_layer.objects.active = obj
 		bpy.context.scene.tool_settings.use_uv_select_sync = pre_sync
 		bpy.ops.object.mode_set(mode=mode)
-		if not restore_selected:
-			return {'CANCELLED'}
-		else:	# For the Relax operator
-			return {'CANCELLED'}, None, None
+		return {'CANCELLED'}
 
-	if delete_unselected:
-		if mode != 'OBJECT':
-			delete_faces = list({face for faces in faces_by_island for face in faces}.symmetric_difference(bm.faces))
-			if delete_faces:
-				bmesh.ops.delete(bm, geom=delete_faces, context='FACES')
-	else:	# Needed for the Relax operator
-	 	#for face in {face for faces in faces_by_island for face in faces}.symmetric_difference(bm.faces):
-		#	if face.select:
-		#		face.select_set(False)
-		#bpy.ops.mesh.split()
-		bpy.ops.mesh.select_all(action='DESELECT')
-		selection_loops = {loop for faces in faces_by_island for face in faces for loop in face.loops}
-		for faces in faces_by_island:
-			for face in faces:
-				for edge in face.edges:
-					if not set(edge.link_loops).issubset(selection_loops):
-						edge.select_set(True)
-		bpy.ops.mesh.edge_split(type='EDGE')
-		bmesh.update_edit_mesh(mesh_obj.data)
-		bpy.ops.mesh.select_all(action='SELECT')	#TODO REFINE
+	if mode != 'OBJECT':
+		delete_faces = list({face for faces in faces_by_island for face in faces}.symmetric_difference(bm.faces))
+		if delete_faces:
+			bmesh.ops.delete(bm, geom=delete_faces, context='FACES')
 
 	bpy.context.scene.tool_settings.use_uv_select_sync = True
 	op_select_islands_outline.select_outline(self, context, bm, uv_layers)
@@ -118,13 +98,12 @@ def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_u
 	if pre_sync == True:
 		bpy.ops.uv.select_all(action='SELECT')
 
-	if bool_scale:
-		length_view = 0
-		length_uv = 0
-		for faces in faces_by_island:
-			for face in faces:
-				length_uv += (face.loops[0].link_loop_next[uv_layers].uv - face.loops[0][uv_layers].uv).length
-				length_view += face.loops[0].edge.calc_length()
+	length_view = 0
+	length_uv = 0
+	for faces in faces_by_island:
+		for face in faces:
+			length_uv += (face.loops[0].link_loop_next[uv_layers].uv - face.loops[0][uv_layers].uv).length
+			length_view += face.loops[0].edge.calc_length()
 
 	# Reshape mesh to mimic UVs
 	for faces in faces_by_island:
@@ -133,36 +112,24 @@ def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_u
 				loop.vert.co = (loop[uv_layers].uv.x, loop[uv_layers].uv.y, 0)
 
 	#Scale
-	if bool_scale:
-		if length_uv > 0 and length_view > 0:
-			scale = length_view / length_uv
-		else:
-			scale = 1
+	if length_uv > 0 and length_view > 0:
+		scale = length_view / length_uv
+	else:
+		scale = 1
 
-		scaled_verts = set()
-		for faces in faces_by_island:
-			for face in faces:
-				for loop in face.loops:
-					if loop.vert not in scaled_verts:
-						loop.vert.co *= scale
-						scaled_verts.add(loop.vert)
+	scaled_verts = set()
+	for faces in faces_by_island:
+		for face in faces:
+			for loop in face.loops:
+				if loop.vert not in scaled_verts:
+					loop.vert.co *= scale
+					scaled_verts.add(loop.vert)
 
 	#bm.select_flush(True)
 	bpy.context.scene.tool_settings.use_uv_select_sync = pre_sync
 
-	if restore_selected:	# For the Relax operator
-		bpy.ops.uv.select_all(action='DESELECT')
-		for faces in faces_by_island:
-			utilities_uv.set_selected_faces(faces)
-
-	if mode == 'EDIT' and not restore_selected:
+	if mode == 'EDIT':
 		bpy.ops.object.mode_set(mode='OBJECT')
-		bpy.ops.object.mode_set(mode=mode)
-	else:
-		bpy.ops.object.mode_set(mode=mode)
+	bpy.ops.object.mode_set(mode=mode)
 
-
-	if not restore_selected:
-		return {'FINISHED'}
-	else:	# For the Relax operator
-		return bm, uv_layers, faces_by_island
+	return {'FINISHED'}

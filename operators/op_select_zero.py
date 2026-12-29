@@ -35,6 +35,7 @@ def select_zero(self):
 	bpy.ops.uv.select_all(action='DESELECT')
 	sync = bpy.context.scene.tool_settings.use_uv_select_sync
 
+	precision = self.precision
 	counter = 0
 	for obj in utilities_uv.selected_unique_objects_in_mode_with_uv():
 		bm = bmesh.from_edit_mesh(obj.data)
@@ -46,7 +47,7 @@ def select_zero(self):
 				l2 = l.link_loop_next[uv_layer].uv
 				l3 = l.link_loop_prev[uv_layer].uv
 				area = mathutils.geometry.area_tri(l1, l2, l3)
-				thres = max((l1-l2).length, (l2-l3).length, (l1-l3).length)**2 * self.precision
+				thres = max((l1-l2).length, (l2-l3).length, (l1-l3).length)**2 * precision
 				if area <= thres:	# Both are zero if the face is collapsed to a point
 					degenerate.append(f)
 					break
