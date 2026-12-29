@@ -319,7 +319,7 @@ Before you begin, place the high-poly and low-poly objects at the same spot, unw
 3. Set **Cage Extrusion** to slightly more than the largest distance between the low-poly and high-poly surfaces.
 4. Click **Bake**.
 
-Each set gets an image named after the set and the mode, such as `crate_normal_tangent`. A new bake of the same set and mode replaces it.
+Each set gets an image named after the set and the mode, such as `crate_normal_tangent`. A new bake of the same set and mode replaces it, unless you [keep part of it](#keep-part-of-an-image).
 
 ![The baked normal map in the UV Editor and in the list of images](ui/bake-result.png)
 
@@ -348,6 +348,25 @@ The next bakes keep using that file for the image, but they don't write to it. S
 - Any other image is saved to the folder below the option, as `.png`, or as `.exr` if it has 32 bits. Files with the same name are replaced.
 
 The default folder is `textures`, next to the Blender file, so save the Blender file first. If an image can't be saved, a message appears in the status bar, and you still have the bake.
+
+### Keep Part Of An Image
+
+A bake replaces the whole image. Turn off **Clear Image** in the Baking panel to change only the pixels of the objects that you bake, and their padding. It's the same option as in the render settings of Blender. Use it to repeat the bake of some objects, or to fill a shared image one object at a time:
+
+1. Unwrap the objects so that they don't overlap in the UV area.
+2. Set **Force** to **Single**, and turn on **Clear Image**.
+3. Bake the first object, for example `crate`, in all the modes that you need.
+4. Turn off **Clear Image**.
+5. Select the next object and bake it in the same modes. It goes into the images of the crate, as long as the UV Editor shows one of them.
+
+The panel shows the name of the image that is going to change. To start with new images, turn on **Clear Image**, or close the image in the UV Editor.
+
+- To continue with an image from a file, open it in the UV Editor. Its name has to end in the [identifier of a bake mode](#bake-mode-identifiers), such as `crate_ao.png`. TexTools never bakes into other images.
+- Without **Force: Single**, each set keeps the previous pixels of its own image.
+- The image keeps its size, depth, and color space, whatever the settings are.
+- The padding can cover the pixels of a neighboring island. Leave more space between the islands, or lower the **Padding**.
+- In Diffuse, the fully transparent parts of a material don't change the image. The same happens in Combined and Transmission if **Ignore Alpha** is turned off in the [preferences](#preferences).
+- UDIM images can't be kept.
 
 ### Preview The Result
 
@@ -397,7 +416,7 @@ Results of some modes on the same crate:
 Select several sets and bake them together. Each one gets its own image. **Force** changes this:
 
 - **Normal**: one image for each set.
-- **Single**: all the sets share one image, named after the first set. Their UVs must not overlap.
+- **Single**: all the sets share one image, named after the first set. Their UVs must not overlap. You can also [bake them one at a time](#keep-part-of-an-image).
 - **Multi**: one image for each object, without pairing low and high poly.
 
 If parts of different sets touch, they can leave shadows on each other in AO bakes. Select them and click **Explode** to move the sets apart. The movement is stored as an animation, so go back to frame 0 to see the objects in their original place.
@@ -419,6 +438,7 @@ If a material of the set uses a tiled image, TexTools bakes the same tiles into 
 | "Materials needed" or "BSDF nodes needed" | Give the object a material with a Principled BSDF. |
 | "Color attributes needed" | Add a color attribute to the mesh, or choose another bake mode. |
 | "No UV map available" | Unwrap the low poly. |
+| "UDIM Tiles can't be kept" | Turn on **Clear Image**. The bake then replaces the whole image. |
 | The number of cage and low-poly objects doesn't match | Add the missing cage, or deselect the cages. |
 | Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. |
 | Parts of other objects appear in the bake | Lower **Cage Extrusion**, set a **Ray Distance**, or use **Explode**. |
@@ -668,7 +688,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 **Related Blender tools**
 
 - Partial: Bake extends `bpy.ops.object.bake` with bake sets, generated target images, single-channel material bakes, Color ID and vertex-color sources, UDIM handling, and post-processing of the baked images.
-- Same: The Cage option is `scene.render.bake.use_cage`, and Auto Save uses `Image.save()`. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
+- Same: The Cage and Clear Image options are `scene.render.bake.use_cage` and `scene.render.bake.use_clear`, and Auto Save uses `Image.save()`. TexTools always bakes into a separate image when Clear Image is off, and merges it with the previous one at the end, so that anti-aliasing, Glossiness, and Curvature only change the new pixels. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers

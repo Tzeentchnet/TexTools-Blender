@@ -4,6 +4,7 @@ import os
 
 from . import utilities_bake
 from . import paths
+from .. import settings
 from ..operators import op_bake
 from ..settings import tt_settings, prefs
 
@@ -136,7 +137,7 @@ def on_bakemode_set(self, context):
 		tt_settings().bake_color_space = 'Utility - Linear - sRGB'
 	else:
 		tt_settings().bake_color_space = 'Utility - sRGB - Texture'
-	utilities_bake.on_select_bake_mode(bake_mode)
+	utilities_bake.on_select_bake_mode(bake_mode, op_bake.get_image_names(settings.sets, bake_mode))
 
 
 

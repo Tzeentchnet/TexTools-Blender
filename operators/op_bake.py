@@ -1,5 +1,6 @@
 import bpy
 import os
+import re
 import time
 
 import numpy as np
@@ -157,6 +158,32 @@ def get_mode(bake_mode):
 	return modes[bake_mode]
 
 
+def split_image_name(name):
+	"""Name of the set and bake mode of a baked image. The name can end in the extension of its file, or a number."""
+	stem = re.sub(r'(\.([A-Za-z0-9]+|<UDIM>))+$', '', name)
+	mode = max((mode for mode in modes if stem.endswith(f"_{mode}")), key=len, default=None)
+	return (stem[:-len(mode)-1], mode) if mode else (name, None)
+
+
+def get_image_names(sets, bake_mode):
+	"""Names of the images to bake into, one for each set, or a single one"""
+	names = [f"{bset.name}_{bake_mode}" for bset in sets]
+	if tt_settings().bake_force != 'Single' or not names:
+		return names
+
+	# Without clearing, other objects can be added to the images of the set that is shown in the UV Editor
+	image = None if bpy.context.scene.render.bake.use_clear else ub.get_editor_image()
+	if image:
+		set_name, image_mode = split_image_name(image.name)
+		if image_mode == bake_mode:
+			return [image.name]
+		if image_mode:
+			name = f"{set_name}_{bake_mode}"
+			others = (other.name for other in bpy.data.images if other.name.startswith(name))
+			return [next((other for other in others if split_image_name(other) == (set_name, bake_mode)), name)]
+	return names[:1]
+
+
 def get_bake_error(bake_mode):
 	"""Requirements of the bake mode that are not met by the bake sets"""
 	if not hasattr(bpy.context.scene, 'cycles'):
@@ -194,9 +221,12 @@ def get_bake_error(bake_mode):
 class BakeImage:
 	"""Target of a bake, together with the previous image with the same name"""
 
-	def __init__(self, image, name, previous=None, copy=None, keep_file=False):
+	def __init__(self, image, name, size, previous=None, copy=None, keep_file=False):
 		self.image = image
 		self.name = name
+		self.size = size
+		self.kept_pixels = None     # Pixels of the previous image, unless it has to be cleared
+		self.background = None
 		self.previous = previous
 		self.copy = copy
 		self.keep_file = keep_file
@@ -240,7 +270,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 	print(f"Bake '{bake_mode}'")
 
 	mode = get_mode(bake_mode)
-	render_size = [sampling_scale * length for length in size]
+	names = get_image_names(sets, bake_mode)
 	materials = ub.TempMaterials()
 	tuned_materials = set()
 	previous_colors = {}    # Active color attributes of each mesh
@@ -260,6 +290,12 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 	if mode.composite and any(tiles):
 		warnings.append("This mode doesn't support UDIM Tiles, only the first one is baked")
 		tiles = [set()] * len(sets)
+
+	if not bpy.context.scene.render.bake.use_clear:
+		for name, image_tiles in zip(names, tiles):
+			# Only the pixels of the first tile can be accessed from Python, and tiled images can't be copied
+			if name in bpy.data.images and (image_tiles or bpy.data.images[name].source == 'TILED'):
+				raise RuntimeError(f"UDIM Tiles can't be kept, turn on Clear Image to replace '{name}'")
 
 	# If baking Material ID, make sure the color for each material is consistent between bakes
 	if bake_mode == 'id_material':
@@ -315,7 +351,7 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 		for s, bset in enumerate(sets):
 			# Setup the image to bake on. In Single mode, bake every set into the same texture
 			if s == 0 or not is_single:
-				target = setup_image(warnings, mode, f"{bset.name}_{bake_mode}", *render_size, tiles[s])
+				target = setup_image(warnings, mode, names[s], size, sampling_scale, tiles[s])
 				images.append(target)
 				if target.previous and materials.replace_image(target.previous, target.copy):
 					warnings.append("Possible Circular Dependency: a previously baked image may have affected the new bake")
@@ -345,13 +381,17 @@ def bake(sets, bake_mode, size, is_single, sampling_scale, warnings):
 
 			# Operations to be made only after the bake is -or the bakes are- finished
 			if not is_single or s == len(sets)-1:
+				if target.kept_pixels is not None and mode.type in {'COMBINED', 'DIFFUSE', 'TRANSMISSION'}:
+					ub.fill_alpha(target.image)
 				if mode.invert:
 					ub.invert_image(target.image)
 				if sampling_scale > 1:
 					for i in range(max(1, len(target.image.tiles))):
-						target.image.scale(*size, tile_index=i)
+						target.image.scale(*target.size, tile_index=i)
 				if mode.composite:
 					mode.composite(target.image)
+				if target.kept_pixels is not None:
+					ub.merge_pixels(target.image, target.kept_pixels, None if mode.composite else target.background)
 				target.is_finished = True
 
 	finally:
@@ -398,17 +438,34 @@ def select_objects(active, objects):
 	bpy.context.view_layer.objects.active = active
 
 
-def setup_image(warnings, mode, name, width, height, tiles):
-	color = mode.color
+def setup_image(warnings, mode, name, size, sampling_scale, tiles):
+	color = background = mode.color
 	if prefs().bool_bake_back_color == 'CUSTOM' and not mode.composite:
-		color = tuple(tt_settings().bake_back_color)
+		color = background = tuple(tt_settings().bake_back_color)
 	if mode.invert:
 		# The background is going to be inverted too with the finished image
 		color = (*(1 - channel for channel in color[:3]), color[3])
 	is_float_32 = prefs().bake_32bit_float == '32'
 
+	previous_image = bpy.data.images.get(name)
+	is_kept = bool(not bpy.context.scene.render.bake.use_clear and previous_image and 0 not in previous_image.size)
+	if is_kept:
+		# The image is baked apart, and the alpha tells which pixels have to replace those of the previous one
+		color = (*color[:3], 0)
+		color_space = previous_image.colorspace_settings.name
+		previous_size = tuple(previous_image.size)
+		if (previous_size, previous_image.is_float, color_space) != (size, is_float_32, tt_settings().bake_color_space):
+			warnings.append("'{}' isn't cleared, so it keeps its format: {} x {}, {} bit, {}".format(
+				name, *previous_size, 32 if previous_image.is_float else 8, color_space))
+		size, is_float_32 = previous_size, previous_image.is_float
+	width, height = (sampling_scale * length for length in size)
+
 	def set_color_space(image):
 		# This resets the pixels and the size of the image, so it has to be done before setting them
+		if is_kept:
+			image.alpha_mode = previous_image.alpha_mode
+			image.colorspace_settings.name = previous_image.colorspace_settings.name
+			return
 		image.alpha_mode = 'NONE'
 		alternatives = {
 			'Non-Color': 'Utility - Linear - sRGB', 'sRGB': 'Utility - sRGB - Texture',
@@ -456,20 +513,22 @@ def setup_image(warnings, mode, name, width, height, tiles):
 		return image
 
 
-	previous_image = bpy.data.images.get(name)
 	keep_file = bool(
 		previous_image and previous_image.source == ('TILED' if tiles else 'FILE') and
 		previous_image.is_float == is_float_32 and os.path.isfile(previous_image.filepath_from_user()))
 	# Blender 5.0 and 5.1 load the file again when they start to bake, which would discard the changes made here
-	if keep_file and not tiles and settings.bversion >= 5.2:
+	if keep_file and not tiles and not is_kept and settings.bversion >= 5.2:
 		# Preserve the external linking of the existing image
 		image = previous_image
-		target = BakeImage(image, name, previous_image, previous_image.copy())
+		target = BakeImage(image, name, size, previous_image, previous_image.copy())
 		set_color_space(image)
 		apply_color(image)
 	else:
 		image = image_create()
-		target = BakeImage(image, name, previous_image, keep_file=keep_file)
+		target = BakeImage(image, name, size, previous_image, keep_file=keep_file)
+		if is_kept:
+			target.kept_pixels = ub.get_pixels(previous_image)
+			target.background = background
 
 	set_image_as_background(image)
 	return target

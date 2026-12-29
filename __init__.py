@@ -1105,8 +1105,15 @@ class UI_PT_Panel_Bake(Panel):
 		if preferences.bool_bake_back_color == 'CUSTOM':
 			col.prop(tt_settings(), "bake_back_color", text="")
 
-		# Automatic saving
+		# Keep the previous image
 		col = box.column(align=True)
+		col.prop(context.scene.render.bake, "use_clear", text="Clear Image")
+		image_name = ""
+		if tt_settings().bake_force == "Single" and not context.scene.render.bake.use_clear and settings.sets:
+			image_name = op_bake.get_image_names(settings.sets, bake_mode)[0]
+			col.label(text=f"Into {image_name}", icon='FORWARD')
+
+		# Automatic saving
 		col.prop(tt_settings(), "bake_autosave")
 		if tt_settings().bake_autosave:
 			col.prop(tt_settings(), "bake_autosave_path", text="")
@@ -1121,6 +1128,8 @@ class UI_PT_Panel_Bake(Panel):
 			row.operator(op_texture_preview_cleanup.op.bl_idname, text = "", icon = 'TRASH')
 
 		images = utilities_bake.get_baked_images(settings.sets)
+		if image_name in bpy.data.images and bpy.data.images[image_name] not in images:
+			images.append(bpy.data.images[image_name])
 
 		if len(images) > 0:
 

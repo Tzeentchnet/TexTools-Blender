@@ -14,7 +14,7 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 - [ ] **Support all UDIM tiles in Curvature.** Only the first tile works now. Python can only read the pixels of the first tile, so the other ones need another way, such as a separate image for each tile.
 - [ ] **Consider removing SSS Color.** It gives the same result as Base Color.
 - [ ] **Show the cage in the 3D View**, so that Cage Extrusion and Ray Distance need less trial and error ([#247](https://github.com/franMarz/TexTools-Blender/issues/247)). Blender has no display for it.
-- [ ] **Bake into an existing image without clearing it.** Upstream suggests offering this only with Force set to Single ([#221](https://github.com/franMarz/TexTools-Blender/issues/221)). The bake operator already supports it with `use_clear`. Anti-aliasing, Glossiness, and Curvature change the whole image after the bake, so they need a solution.
+- [ ] **Keep UDIM images when Clear Image is off.** It only works with normal images now. Blender can bake into the existing tiles, but there is no way to copy a tiled image first, so a failed bake would damage it. Before Blender 5.2, the changes that aren't saved yet would also be lost.
 - [ ] **Pack several bakes into one image**, such as AO, Roughness, and Metallic for game engines. A fork by Patituerto has a version of this. Blender has nothing for it in its baking options.
 - [ ] **Bake to vertex colors**, with a choice of channel ([#185](https://github.com/franMarz/TexTools-Blender/issues/185)). Blender can already bake to the active color attribute with `target='VERTEX_COLORS'`. It has no choice of channel.
 

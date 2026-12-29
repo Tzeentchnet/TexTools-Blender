@@ -272,6 +272,32 @@ def invert_image(image):
 	image.tiles.active_index = 0
 
 
+def fill_alpha(image):
+	"""In some types of bake the alpha comes from the material, but it has to tell which pixels have been baked"""
+	pixels = get_pixels(image)
+	pixels[..., 3] = pixels[..., 3] > 0
+	set_pixels(image, pixels)
+
+
+def merge_pixels(image, kept_pixels, background=None):
+	"""Restore the pixels that haven't been baked, which are transparent, and mix those that have been baked in part"""
+	pixels = get_pixels(image)
+	# A pixel comes from up to 4 x 4 samples. Blender isn't exact when it reduces them, so round to a number of samples.
+	alpha = pixels[..., 3] = np.round(pixels[..., 3] * 16) / 16
+	partial = (alpha > 0) & (alpha < 1)
+	if partial.any():
+		factor = 1 - alpha[partial, np.newaxis]
+		colors = pixels[partial]
+		if background:
+			# These pixels are a mix with the background already, so substitute that part
+			colors[:, :3] -= factor * np.array(background[:3], dtype=np.float32)
+		else:
+			colors[:, :3] *= 1 - factor
+		pixels[partial] = colors + factor * kept_pixels[partial]
+	np.copyto(pixels, kept_pixels, where=(alpha == 0)[..., np.newaxis])
+	set_pixels(image, pixels)
+
+
 def normal_to_curvature(image):
 	"""Convert a baked tangent space normal map (Y+) into a curvature map"""
 	pixels = get_pixels(image)
@@ -311,19 +337,23 @@ def normal_to_curvature(image):
 
 
 
-def on_select_bake_mode(mode):
+def on_select_bake_mode(mode, image_names):
 	print(f"Mode changed {mode}")
 
-	if len(settings.sets) > 0:
-		name_texture = f"{settings.sets[0].name}_{mode}"
+	if image_names and image_names[0] in bpy.data.images:
+		image = bpy.data.images[image_names[0]]
 
-		if name_texture in bpy.data.images:
-			image = bpy.data.images[name_texture]
+		# Set background image
+		for area in bpy.context.screen.areas:
+			if area.ui_type == 'UV':
+				area.spaces[0].image = image
 
-			# Set background image
-			for area in bpy.context.screen.areas:
-				if area.ui_type == 'UV':
-					area.spaces[0].image = image
+
+def get_editor_image():
+	"""Image shown in the UV Editor. If there are several, the current one goes first."""
+	areas = [bpy.context.area, *(bpy.context.screen.areas if bpy.context.screen else ())]
+	images = (area.spaces.active.image for area in areas if area and area.ui_type == 'UV')
+	return next((image for image in images if image and not image.library), None)
 
 
 def store_bake_settings():
