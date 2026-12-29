@@ -15,7 +15,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 - [ ] **Consider removing SSS Color.** It gives the same result as Base Color.
 - [ ] **Show the cage in the 3D View**, so that Cage Extrusion and Ray Distance need less trial and error ([#247](https://github.com/franMarz/TexTools-Blender/issues/247)). Blender has no display for it.
 - [ ] **Keep UDIM images when Clear Image is off.** It only works with normal images now. Blender can bake into the existing tiles, but there is no way to copy a tiled image first, so a failed bake would damage it. Before Blender 5.2, the changes that aren't saved yet would also be lost. Pack Channels has the same limit.
-- [ ] **Pack images that are already baked.** Pack Channels bakes the maps again. A fork by Patituerto has a button that packs existing images.
 
 ## Interface And Documentation
 

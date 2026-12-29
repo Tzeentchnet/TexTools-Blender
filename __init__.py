@@ -11,6 +11,7 @@ from .operators import op_align
 from .operators import op_bake
 from .operators import op_bake_explode
 from .operators import op_bake_organize_names
+from .operators import op_bake_pack
 from .operators import op_texture_preview
 from .operators import op_texture_preview_cleanup
 from .operators import op_color_assign
@@ -1137,6 +1138,8 @@ class UI_PT_Panel_Bake(Panel):
 					row.prop(tt_settings(), f"bake_mode_{channel.lower()}", text="")
 			if target_names:
 				col.label(text=f"Into {', '.join(dict.fromkeys(target_names))}", icon='FORWARD')
+			if not to_colors:
+				col.operator(op_bake_pack.op.bl_idname, icon='RENDERLAYERS')
 
 		col.separator()
 		col_tr = col.column(align=True)
@@ -1681,6 +1684,7 @@ classes = (
 			op_bake.op,
 			op_bake_explode.op,
 			op_bake_organize_names.op,
+			op_bake_pack.op,
 			op_texture_preview.op,
 			op_texture_preview_cleanup.op,
 			op_color_assign.op,

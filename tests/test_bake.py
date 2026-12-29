@@ -837,8 +837,8 @@ class BakeResults(BakeCase):
 			def label(self, text="", **_):
 				self.names.append(text)
 
-			def operator(self, _, text="", **__):
-				self.names.append(text)
+			def operator(self, name, text="", **__):
+				self.names.append(text or name)
 				return types.SimpleNamespace()
 
 			def __getattr__(self, _):
@@ -881,7 +881,7 @@ class BakeResults(BakeCase):
 
 		# Several modes in one image
 		self.assertIn('bake_pack', names)
-		self.assertNotIn('bake_channel', names)
+		self.assertFalse({'bake_channel', 'uv.textools_bake_pack'} & set(names))
 		image.name = "other_packed"
 		bpy.data.images.new("thing_packed", 4, 4)
 		tt().bake_pack = True
@@ -899,6 +899,7 @@ class BakeResults(BakeCase):
 				# The values of a single channel don't depend on the color space
 				self.assertEqual(['bake_color_space' in packed_names, "CS:" in packed_names], [channel == 'RGB'] * 2)
 				self.assertEqual([name for name in packed_names if name.startswith("Into")], ["Into " + target])
+				self.assertIn('uv.textools_bake_pack', packed_names)
 				self.assertEqual([packed_names.count(name) for name in ("thing_packed", "other_packed")], [1, int(target == "other_packed")])
 
 		# A mode for each channel, in place of the one in the picture, and all their options
@@ -928,8 +929,8 @@ class BakeResults(BakeCase):
 		self.assertEqual(Layout.pictures, ['TT_bake_mode'])
 
 		# The options of the images make no difference for vertex colors
-		image_options = {'bake_sampling', 'bake_color_space', 'use_clear', 'bake_autosave', 'bake_pack'}
-		self.assertTrue(image_options < set(names))
+		image_options = {'bake_sampling', 'bake_color_space', 'use_clear', 'bake_autosave', 'bake_pack', 'uv.textools_bake_pack'}
+		self.assertTrue(image_options < {*names, *packed_names})
 		second = full_plane("two_low")
 		second.data.color_attributes.new("masks", 'BYTE_COLOR', 'CORNER')
 		activate(low, high, second, mode='OBJECT')
@@ -2041,6 +2042,360 @@ class BakePack(BakeCase):
 		tt().property_unset('bake_color_mode')
 		tt().bake_channel = 'R'
 		self.assertEqual(tt().bake_color_space, 'sRGB')
+
+
+class PackBaked(BakeCase):
+	"""Images that are already baked, in the channels of a single one."""
+
+	def setUp(self):
+		super().setUp()
+		tt().padding = 0
+		tt().bake_pack = True
+		tt().bake_channel = 'ALL'
+		self.addCleanup(setattr, bpy.context.scene.render.bake, 'use_clear', True)
+		op_bake_pack = sub('operators.op_bake_pack')
+		original = op_bake_pack.pack
+		self.warnings = []
+
+		def pack(sources, warnings):
+			self.warnings = warnings
+			original(sources, warnings)
+		op_bake_pack.pack = pack
+		self.addCleanup(setattr, op_bake_pack, 'pack', original)
+
+	def choose(self, modes, *objects, clear=True):
+		for channel in ('RGB', *'RGBA'):
+			setattr(tt(), f"bake_mode_{channel.lower()}", modes.get(channel, 'NONE'))
+		bpy.context.scene.render.bake.use_clear = clear
+		activate(*objects, mode='OBJECT')
+		sub('settings').sets = sub('utilities.utilities_bake').get_bake_sets()
+
+	def pack(self, modes, *objects, name="thing_packed", clear=True):
+		self.choose(modes, *objects, clear=clear)
+		self.run_op('uv.textools_bake_pack')
+		image = self.image(name)
+		with uv_editor() as space:
+			self.assertEqual(space.image, image)
+		self.assertEqual(image.alpha_mode, 'CHANNEL_PACKED')
+		return image
+
+	def map(self, name, color, size=None, float_buffer=False, color_space='Non-Color'):
+		"""An image with one color. The values are the ones it holds, so they depend on its color space."""
+		image = self.noise(name, size, color_space, float_buffer=float_buffer)
+		image.alpha_mode = 'NONE'
+		color = color if isinstance(color, tuple) else (color,) * 3
+		image.pixels.foreach_set([*color, 1] * (len(image.pixels) // 4))
+		return image
+
+	def assertPacked(self, image, expected, delta=0.003):
+		self.assertClose(self.pixels(image).reshape(-1, 4).min(axis=0), expected, delta)
+		self.assertClose(self.pixels(image).reshape(-1, 4).max(axis=0), expected, delta)
+
+	def test_same_as_baking(self):
+		"""The result is the one of a packed bake, whatever the format of the images is and wherever their content comes from."""
+		import tempfile
+		values = {'Base_Color': (0.8, 0.3, 0.05, 1), 'Metallic': 0.6, 'Sheen_Weight': 0.2, 'Coat_Weight': 0.9}
+		masks = {'R': 'metallic', 'G': 'sheen', 'B': 'clearcoat', 'A': 'base_color'}
+		for modes in (masks, {'RGB': 'base_color', 'A': 'metallic'}):
+			for depth in ('8', '32'):
+				for color_space in ('sRGB', 'Non-Color'):
+					for state in ('baked', 'saved', 'saved by Blender', 'opened', 'in the Blender file'):
+						with self.subTest(modes=modes, depth=depth, color_space=color_space, state=state), tempfile.TemporaryDirectory() as root:
+							self.setUp()
+							prefs().bake_32bit_float = depth
+							obj = self.half("thing", 0, new_material("m", **values))
+							tt().bake_color_space = color_space
+							try:
+								tt().bake_mode_rgb = 'NONE'
+								self.choose(modes, obj)
+								tt().bake_color_space = color_space
+								self.run_op('uv.textools_bake')
+								expected = self.image("thing_packed")
+								expected_format = expected.is_float, expected.alpha_mode, expected.colorspace_settings.name
+								expected_pixels = self.pixels(expected)
+								bpy.data.images.remove(expected)
+								tt().bake_pack = False
+								for mode in modes.values():
+									self.bake(mode, obj, color_space=color_space)
+							finally:
+								prefs().bake_32bit_float = '8'
+							tt().bake_pack = True
+							tt().bake_color_space = 'Non-Color' if color_space == 'sRGB' else 'sRGB'    # It makes no difference
+							for image in list(bpy.data.images):
+								if state == 'in the Blender file' and image.name.startswith("thing"):
+									image.pack()
+								elif state != 'baked' and image.name.startswith("thing"):
+									path = os.path.join(root, image.name + ('.exr' if image.is_float else '.png'))
+									if state == 'saved':
+										self.run_op('uv.textools_texture_save', name=image.name, filepath=path)
+									else:
+										image.filepath_raw = path
+										image.file_format = 'OPEN_EXR' if image.is_float else 'PNG'
+										image.save()
+									if state == 'opened':
+										bpy.data.images.remove(image)
+										bpy.data.images.load(path).colorspace_settings.name = color_space
+							previous = {image.name: self.pixels(image) for image in get_images()}
+							image = self.pack(modes, obj)
+							self.assertEqual(self.warnings, [])
+							self.assertEqual((image.is_float, image.alpha_mode, image.colorspace_settings.name), expected_format)
+							self.assertLess(abs(self.pixels(image) - expected_pixels).max(), 0.005 if depth == '8' else 0.0005)
+							self.assertEqual({image.name for image in get_images()}, {*previous, "thing_packed"})
+							if depth == '8':
+								for name, pixels in previous.items():
+									self.assertTrue((self.pixels(self.image(name)) == pixels).all())
+
+	def test_other_channels(self):
+		"""The same rules as for a bake"""
+		obj = full_plane("thing")
+		for channel, modes, clear, expected in (
+				('ALL', {'R': 'ao', 'B': 'metallic'}, True, (0.25, 0, 0.75, 1)), ('ALL', {'R': 'ao', 'B': 'metallic'}, False, (0.25, 0.2, 0.75, 0.4)),
+				('ALL', {'RGB': 'base_color'}, True, (0.9, 0.5, 0.1, 1)), ('ALL', {'RGB': 'base_color'}, False, (0.9, 0.5, 0.1, 0.4)),
+				('ALL', {'A': 'metallic'}, False, (0.1, 0.2, 0.3, 0.75)),
+				('G', {}, True, (0.1, 0.75, 0.3, 0.4)), ('G', {}, False, (0.1, 0.75, 0.3, 0.4)), ('A', {}, True, (0.1, 0.2, 0.3, 0.75)),
+				('RGB', {}, True, (0.75, 0.75, 0.75, 0.4))):
+			with self.subTest(channel=channel, modes=modes, clear=clear):
+				for image in list(bpy.data.images):
+					bpy.data.images.remove(image)
+				self.map("thing_ao", 0.25)
+				self.map("thing_metallic", 0.75)
+				self.map("thing_base_color", (0.9, 0.5, 0.1))
+				self.noise().pixels = [0.1, 0.2, 0.3, 0.4] * self.SIZE ** 2
+				bpy.context.scene.TT_bake_mode = 'metallic.bip'
+				tt().bake_channel = channel
+				self.assertPacked(self.pack(modes, obj, clear=clear), expected)
+				self.assertEqual((self.warnings, len(get_images())), ([], 4))
+
+	def test_brightness_of_a_color(self):
+		"""It is the one of the linear values."""
+		self.map("thing_base_color", (0, 0.5, 0), color_space='sRGB')
+		self.assertPacked(self.pack({'G': 'base_color'}, full_plane("thing")), (0, 0.7152 * 0.2140, 0, 1))
+
+	def test_transparency_of_the_images(self):
+		"""Only their color counts, as it is in the file, and it replaces the previous one completely."""
+		import tempfile
+		obj = full_plane("thing")
+		for is_float in (False, True):
+			for color_space, expected in (('sRGB', 0.2140), ('Non-Color', 0.5)):
+				for alpha_mode in ('NONE', 'STRAIGHT', 'PREMUL', 'CHANNEL_PACKED'):
+					for clear in (True, False):
+						for is_saved in (False, True):
+							with self.subTest(
+									is_float=is_float, color_space=color_space, alpha_mode=alpha_mode, clear=clear, is_saved=is_saved), \
+									tempfile.TemporaryDirectory() as root:
+								for image in list(bpy.data.images):
+									bpy.data.images.remove(image)
+								image = self.map("thing_ao", 0.5, color_space=color_space, float_buffer=is_float)
+								image.alpha_mode = alpha_mode
+								holds_linear = is_float and bpy.app.version < (5, 2)
+								image.pixels.foreach_set([*[0.2140 if holds_linear and color_space == 'sRGB' else 0.5] * 3, 0.5] * self.SIZE ** 2)
+								if is_saved:
+									image.filepath_raw = os.path.join(root, "thing_ao" + (".exr" if is_float else ".png"))
+									image.file_format = 'OPEN_EXR' if is_float else 'PNG'
+									image.save()
+								self.noise(float_buffer=is_float).pixels = [0.9, 0.9, 0.9, 0.9] * self.SIZE ** 2
+								result = self.pixel(self.pack({'R': 'ao'}, obj, clear=clear))
+								self.assertClose(result, (expected, 0, 0, 1) if clear else (expected, 0.9, 0.9, 0.9), 0.003)
+								self.assertEqual(self.image("thing_ao").alpha_mode, alpha_mode)
+
+	def test_srgb_curve(self):
+		"""The same one as in Blender"""
+		import numpy as np
+		from mathutils import Color
+		utilities_color = sub('utilities.utilities_color')
+		values = np.array([0, 0.001, 0.003, 0.0032, 0.02, 0.04, 0.041, 0.2, 0.5, 1], dtype=np.float32)
+		linear = [Color([value] * 3).from_srgb_to_scene_linear().r for value in values]
+		encoded = [Color([value] * 3).from_scene_linear_to_srgb().r for value in values]
+		self.assertClose(utilities_color.to_linear(values), linear, 1e-5)
+		self.assertClose(utilities_color.to_srgb(values), encoded, 1e-4)
+		# 32 bit images can have values out of the range
+		self.assertClose(utilities_color.to_linear(np.array([-0.1, 2], dtype=np.float32)), (-0.1 / 12.92, 4.9538), 1e-3)
+		self.assertClose(utilities_color.to_srgb(utilities_color.to_linear(np.array([-0.1, 2], dtype=np.float32))), (-0.1, 2), 1e-3)
+
+	def test_color_goes_into_masks(self):
+		"""Without Clear Image, the packed image keeps its color space, so the color has to change."""
+		for before, after, value, expected in (('sRGB', 'Non-Color', 0.5, 0.2140), ('Non-Color', 'sRGB', 0.2140, 0.5)):
+			for is_float in (False, True):
+				with self.subTest(before=before, is_float=is_float):
+					self.setUp()
+					image = self.map("thing_base_color", value, color_space=before, float_buffer=is_float)
+					value_is_linear = is_float and bpy.app.version < (5, 2)
+					self.noise(color_space=after, float_buffer=is_float)
+					image = self.pack({'RGB': 'base_color'}, full_plane("thing"), clear=False)
+					self.assertEqual(image.colorspace_settings.name, after)
+					self.assertEqual(self.warnings, [
+						f"'thing_packed' isn't cleared, so it keeps its format: 16 x 16, {32 if is_float else 8} bit, {after}"])
+					self.assertClose(self.pixel(image)[:3], (value if value_is_linear else expected,) * 3, 0.003)
+
+	def test_formats(self):
+		"""The best size and depth of all the images, unless the packed image has something to keep"""
+		obj = full_plane("thing")
+		modes = {'R': 'ao', 'G': 'metallic'}
+		scaled = "'thing_ao' has been scaled from 8 x 32 to 16 x 32", "'thing_metallic' has been scaled from 16 x 16 to 16 x 32"
+		for clear, previous, size, is_float, warnings in (
+				(True, None, (16, 32), True, scaled), (True, {}, (16, 32), True, scaled),
+				(False, {'size': (16, 16)}, (16, 16), False, (
+					"'thing_packed' isn't cleared, so it keeps its format: 16 x 16, 8 bit, Non-Color",
+					"'thing_ao' has been scaled from 8 x 32 to 16 x 16"))):
+			with self.subTest(clear=clear, previous=previous):
+				for image in list(bpy.data.images):
+					bpy.data.images.remove(image)
+				tt().size = 64, 64
+				self.map("thing_ao", 0.25, size=(8, 32))
+				self.map("thing_metallic", 0.75, float_buffer=True)
+				if previous is not None:
+					self.noise(**previous)
+				image = self.pack(modes, obj, clear=clear)
+				self.assertEqual((tuple(image.size), image.is_float), (size, is_float))
+				self.assertEqual(tuple(dict.fromkeys(self.warnings)), warnings)
+				self.assertClose([self.pixels(image)[..., i].mean() for i in (0, 1)], (0.25, 0.75), 0.003)
+
+	def test_scaled_content(self):
+		"""The parts of the image stay in their place."""
+		for size, other in ((8, 32), (32, 8)):
+			with self.subTest(size=size):
+				self.setUp()
+				obj = full_plane("thing")
+				source = self.map("thing_ao", 0, size=(size, size))
+				pixels = self.pixels(source)
+				pixels[:size // 2, size // 2:, :3] = 0.8
+				source.pixels.foreach_set(pixels.ravel())
+				self.map("thing_packed", 0, size=(other, other))
+				image = self.pack({'R': 'ao'}, obj, clear=False)
+				red = self.pixels(image)[..., 0]
+				quarter = other // 4
+				self.assertClose([red[quarter, 3 * quarter], red[quarter, quarter], red[3 * quarter, 3 * quarter]], (0.8, 0, 0), 0.01)
+				self.assertClose(red.mean(), 0.2, 0.01)
+				self.assertFalse([image.name for image in bpy.data.images if "scaled" in image.name])
+
+	def test_names(self):
+		"""Images opened from a file have another name, but the exact one goes first."""
+		for set_name, names, expected in (
+				("thing", ["thing_ao.png"], 0), ("thing", ["thing_ao.001"], 0), ("thing", ["thing_ao.png.001"], 0),
+				# With Multi, the names of the objects don't change
+				("My Thing.001", ["My Thing.001_ao"], 0), ("My Thing.001", ["My_Thing_001_ao.png"], 0),
+				("My Thing.001", ["My Thing.001_ao.png"], 0), ("my_thing", ["my thing_ao", "my_thing_ao"], 1),
+				("thing", ["thing_ao.png", "thing_ao"], 1), ("thing", ["other_thing_ao", "thing_ao_metallic", "thing_ao.exr"], 2),
+				("thing", ["something_ao", "thing_metallic", "thing", "thing_packed"], None)):
+			with self.subTest(set_name=set_name, names=names):
+				self.setUp()
+				for i, name in enumerate(names):
+					self.map(name, 0.1 * (i + 1))
+				obj = full_plane(set_name)
+				tt().bake_force = 'Multi' if set_name == "My Thing.001" else 'None'
+				if expected is None:
+					self.choose({'R': 'ao'}, obj)
+					self.assertRaisesRegex(RuntimeError, "Not baked yet: thing_ao$", bpy.ops.uv.textools_bake_pack)
+				else:
+					self.assertPacked(self.pack({'R': 'ao'}, obj, name=f"{set_name}_packed"), (0.1 * (expected + 1), 0, 0, 1))
+		# Also when another image of the set comes from a file
+		self.setUp()
+		for i, name in enumerate(("my thing_ao", "my_thing_ao", "my_thing_metallic.png")):
+			self.map(name, 0.1 * (i + 1))
+		tt().bake_force = 'None'
+		self.assertPacked(self.pack({'R': 'ao', 'G': 'metallic'}, full_plane("my_thing"), name="my_thing_packed"), (0.2, 0.3, 0, 1))
+
+	def test_several_sets(self):
+		one, two = (self.half(name, side) for side, name in enumerate(("one", "two")))
+		for name, value in (("one_ao", 0.2), ("one_metallic", 0.4), ("two_ao", 0.6), ("two_metallic", 0.8)):
+			self.map(name, value)
+		modes = {'R': 'ao', 'A': 'metallic'}
+		self.pack(modes, one, two, name="two_packed")
+		self.assertPacked(self.image("one_packed"), (0.2, 0, 0, 0.4))
+		self.assertPacked(self.image("two_packed"), (0.6, 0, 0, 0.8))
+
+		# With Single, a bake puts all of them into the images of the first set
+		for name in ("one_packed", "two_packed", "two_ao"):
+			bpy.data.images.remove(self.image(name))
+		tt().bake_force = 'Single'
+		self.pack(modes, one, two, name="one_packed")
+		self.assertNotIn("two_packed", bpy.data.images)
+		tt().bake_force = 'None'
+		self.choose(modes, one, two)
+		self.assertRaisesRegex(RuntimeError, "Not baked yet: two_ao$", bpy.ops.uv.textools_bake_pack)
+
+	def test_requirements(self):
+		obj = full_plane("thing")
+		self.map("thing_ao", 0.5)
+		self.choose({'R': 'ao', 'G': 'metallic', 'A': 'cavity'}, obj)
+		self.assertRaisesRegex(RuntimeError, "Not baked yet: thing_metallic, thing_cavity$", bpy.ops.uv.textools_bake_pack)
+		self.choose({}, obj)
+		self.assertRaisesRegex(RuntimeError, "Choose a mode for a channel$", bpy.ops.uv.textools_bake_pack)
+		self.choose({'R': 'ao'}, obj)
+		bpy.context.scene.TT_bake_mode = 'ao.bip'
+		self.assertTrue(bpy.ops.uv.textools_bake_pack.poll())
+		# There is nothing to set the materials up for
+		self.assertFalse(obj.material_slots)
+		tt().bake_pack = False
+		self.assertFalse(bpy.ops.uv.textools_bake_pack.poll())
+		tt().bake_pack = True
+		bpy.context.scene.render.bake.target = 'VERTEX_COLORS'
+		try:
+			self.assertFalse(bpy.ops.uv.textools_bake_pack.poll())
+		finally:
+			bpy.context.scene.render.bake.target = 'IMAGE_TEXTURES'
+		sub('settings').sets = []
+		self.assertFalse(bpy.ops.uv.textools_bake_pack.poll())
+
+	def test_failure(self):
+		"""Nothing changes, not even the sets that have all their images."""
+		import tempfile
+		with tempfile.TemporaryDirectory() as root:
+			for problem in ('source tiles', 'target tiles', 'no file'):
+				with self.subTest(problem=problem):
+					self.setUp()
+					one, two = (self.half(name, side) for side, name in enumerate(("one", "two")))
+					before = self.pixels(self.noise("one_packed"))
+					self.map("one_ao", 0.2)
+					if problem == 'target tiles':
+						self.map("two_ao", 0.2)
+						bpy.data.images.new("two_packed", 16, 16, tiled=True)
+						message = "'two_packed' has them"
+					elif problem == 'source tiles':
+						bpy.data.images.new("two_ao", 16, 16, tiled=True)
+						message = "'two_ao' has them"
+					else:
+						path = os.path.join(root, "two_ao.png")
+						image = self.map("two_ao", 0.2)
+						image.filepath_raw = path
+						image.save()
+						bpy.data.images.remove(image)
+						image = bpy.data.images.load(path)
+						os.remove(path)
+						image.reload()
+						message = "'two_ao.png' has no pixels"
+					names = {image.name for image in bpy.data.images}
+					self.choose({'R': 'ao'}, one, two)
+					with self.assertRaisesRegex(RuntimeError, "Packing failed: .*" + message):
+						bpy.ops.uv.textools_bake_pack()
+					self.assertTrue((self.pixels(self.image("one_packed")) == before).all())
+					self.assertEqual({image.name for image in bpy.data.images}, names)
+
+	def test_autosave_and_users(self):
+		"""The file is updated, and the materials that use the packed image get the new one."""
+		import tempfile
+		for is_float, extension in ((False, "png"), (True, "exr")):
+			with self.subTest(extension), tempfile.TemporaryDirectory() as root:
+				self.setUp()
+				tt().bake_autosave = True
+				tt().bake_autosave_path = root
+				material = new_material("m")
+				node = material.node_tree.nodes.new('ShaderNodeTexImage')
+				obj = full_plane("thing", material=material)
+				ao, metallic = self.map("thing_ao", 0.2, float_buffer=is_float), self.map("thing_metallic", 0, float_buffer=is_float)
+				modes = {'R': 'ao', 'A': 'metallic'}
+				node.image = self.pack(modes, obj)
+				for value in (0.7, 0.4):
+					ao.pixels.foreach_set([value, value, value, 1] * self.SIZE ** 2)
+					image = self.pack(modes, obj)
+					self.assertEqual((self.warnings, node.image, image.source, image.is_dirty), ([], image, 'FILE', False))
+					self.assertPacked(image, (value, 0, 0, 0))
+					self.assertEqual(os.listdir(root), ["thing_packed." + extension])
+					saved = bpy.data.images.load(os.path.join(root, "thing_packed." + extension), check_existing=False)
+					saved.colorspace_settings.name = 'Non-Color'
+					saved.alpha_mode = 'CHANNEL_PACKED'
+					self.assertPacked(saved, (value, 0, 0, 0))
+					bpy.data.images.remove(saved)
 
 
 class BakeToColors(BakeCase):

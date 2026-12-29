@@ -398,6 +398,19 @@ To bake a single channel again, click its button in place of **All**, choose the
 - With a map in **A**, save the image as `.exr`, or as `.png` if it has 8 bits. TexTools doesn't save it in formats that would lose the alpha or change the colors.
 - UDIM images can't be packed.
 
+#### Pack Images That Are Already Baked
+
+If the maps already have images of their own, from bakes without **Pack Channels**, you don't have to bake them again:
+
+1. Turn on **Pack Channels**, and choose the mode of each channel as above.
+2. Select the objects and click **Pack Baked Images**. It copies `crate_ao`, `crate_roughness`, and so on into `crate_packed`. The separate images don't change.
+
+- If the button is gray, hold the mouse over it to see which images are missing.
+- To use an image from a file, open it in the UV Editor. Its name has to be the one that TexTools would give it, such as `crate_ao.png`.
+- The **Color Space** of each image counts, because the masks are converted to plain values. Blender opens 8 bit files as **sRGB**, so set it to **Non-Color** if the image was baked with **CS** on **Linear**.
+- With **All** and **Clear Image**, the packed image gets the largest size and depth of the images, and smaller ones are scaled. In any other case, it keeps its own.
+- With a single channel in place of **All**, only that channel is replaced, with the image of the current bake mode.
+
 ### Preview The Result
 
 ![The low-poly crate without a texture and with previews of three baked maps](ui/bake-preview.png)
@@ -490,6 +503,7 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | A message that starts with a channel, such as "G: Materials needed" | The bake mode of that channel can't be baked. Solve the problem, or choose another mode for it. |
 | "No UV map available" | Unwrap the low poly. |
 | "UDIM Tiles can't be kept" | Turn on **Clear Image**. The bake then replaces the whole image. |
+| "Not baked yet: ..." | **Pack Baked Images** needs the images in the message. Bake them, or open their files in the UV Editor. |
 | "UDIM Tiles can't share an image" | Turn off **Pack Channels**. Each mode then gets its own image. |
 | "... has a map in the alpha" | The image isn't saved, because that format would spoil it. Use the extension in the message. If the image already has another file, choose **Image > Save As** in the UV Editor. |
 | The number of cage and low-poly objects doesn't match | Add the missing cage, or deselect the cages. |
@@ -736,6 +750,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
 | Bake | `uv.textools_bake` | [op_bake.py](../operators/op_bake.py) | Bakes selected objects using the active TexTools bake mode, or one mode for each channel, scene bake settings, selected bake sets, and generated output images. |
+| Pack Baked Images | `uv.textools_bake_pack` | [op_bake_pack.py](../operators/op_bake_pack.py) | Copies images that are already baked into the channels of the packed image of each bake set, with the same options as a bake with Pack Channels. |
 | Organize<br>*Match Names* | `uv.textools_bake_organize_names` | [op_bake_organize_names.py](../operators/op_bake_organize_names.py) | Matches high-poly object names to low-poly objects using bounding boxes. |
 | Explode | `uv.textools_bake_explode` | [op_bake_explode.py](../operators/op_bake_explode.py) | Moves the selected bake sets apart with location keyframes. |
 
@@ -744,6 +759,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 - Partial: Bake extends `bpy.ops.object.bake` with bake sets, generated target images, single-channel material bakes, Color ID and vertex-color sources, UDIM handling, and post-processing of the baked images.
 - Same: The Cage option, Clear Image, and the choice between an image and the active color attribute are `use_cage`, `use_clear`, and `target` in `scene.render.bake`, and Auto Save uses `Image.save()`. TexTools always bakes into a separate image when Clear Image is off, and merges it with the previous one at the end, so that anti-aliasing, Glossiness, and Curvature only change the new pixels. Vertex colors are baked into a temporary attribute, because Blender always replaces all four channels. The `save_mode` option of `bpy.ops.object.bake` isn't used, because it would skip the post-processing of the images.
 - None: Blender can't bake into a single channel. Pack Channels bakes into a separate image too, and then adds the channel to the packed one, which uses the Channel Packed alpha mode of Blender. With All, it does one bake for each channel, and replaces the image after the last one.
+- None: Blender has no operator that packs images into channels. Pack Baked Images only replaces the bake, and does the rest in the same way as Pack Channels.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers

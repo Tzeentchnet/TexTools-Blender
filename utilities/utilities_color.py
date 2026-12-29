@@ -18,6 +18,16 @@ def get_brightness(colors):
 	return colors[..., :3] @ np.array(luminance, dtype=np.float32)
 
 
+def to_linear(values):
+	"""Decode sRGB values"""
+	return np.where(values <= 0.04045, values / 12.92, ((np.maximum(values, 0) + 0.055) / 1.055) ** 2.4)
+
+
+def to_srgb(values):
+	"""Encode linear values"""
+	return np.where(values <= 0.0031308, values * 12.92, 1.055 * np.maximum(values, 0) ** (1 / 2.4) - 0.055)
+
+
 def get_color_layers(mesh):
 	if hasattr(mesh, "color_attributes"):
 		return mesh.color_attributes

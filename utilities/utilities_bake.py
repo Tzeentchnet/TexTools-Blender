@@ -296,6 +296,39 @@ def exact_values(image):
 			load_values(image)
 
 
+def has_srgb_values(image):
+	"""Whether the pixels hold the values of the sRGB color space, and not linear ones"""
+	name = image.colorspace_settings.name
+	if 'sRGB' not in name or 'Linear' in name:
+		return False
+	# With 32 bits, see load_values
+	return not image.is_float or settings.bversion >= 5.2 and image.source == 'GENERATED'
+
+
+def get_converted_pixels(image, size, use_srgb):
+	"""Pixels of an image with the size and the kind of values of another one, and without transparency"""
+	if image.is_float and is_saved(image):
+		load_values(image)
+	with exact_values(image):
+		pixels = get_pixels(image)
+	pixels[..., 3] = 1
+	if has_srgb_values(image) != use_srgb:
+		values = pixels[..., :3]
+		if (values == values[..., :1]).all():
+			values = values[..., :1]    # It's much faster for a mask
+		pixels[..., :3] = (utilities_color.to_srgb if use_srgb else utilities_color.to_linear)(values)
+	if tuple(image.size) == tuple(size):
+		return pixels
+
+	scaled = bpy.data.images.new("TT_scaled", *image.size, alpha=True, float_buffer=True, is_data=True)
+	try:
+		set_pixels(scaled, pixels)
+		scaled.scale(*size)
+		return get_pixels(scaled)
+	finally:
+		bpy.data.images.remove(scaled)
+
+
 def convert_to_exr(image):
 	"""Turn an 8 bit image into the 32 bit one of its .exr file. Blender itself saves darker values,
 	because it converts them as if they were sRGB, whatever the color space is."""

@@ -218,9 +218,14 @@ def get_mode_name(bake_mode):
 	return mode_names.get(bake_mode, bake_mode.replace('_', ' ').title())
 
 
+def get_stem(name):
+	"""Name of an image without the extension of its file, or a number"""
+	return re.sub(r'(\.([A-Za-z0-9]+|<UDIM>))+$', '', name)
+
+
 def split_image_name(name):
-	"""Name of the set and bake mode, or suffix, of a baked image. It can end in the extension of its file, or a number."""
-	stem = re.sub(r'(\.([A-Za-z0-9]+|<UDIM>))+$', '', name)
+	"""Name of the set and bake mode, or suffix, of a baked image"""
+	stem = get_stem(name)
 	mode = max((mode for mode in (*modes, packed_suffix) if stem.endswith(f"_{mode}")), key=len, default=None)
 	return (stem[:-len(mode)-1], mode) if mode else (name, None)
 
@@ -307,9 +312,10 @@ class BakeImage:
 		self.is_finished = False
 
 
-	def merge(self, mode, is_last):
-		"""Add the finished bake to the pixels and the channels of the previous image that have to stay the same"""
-		pixels = ub.get_pixels(self.image)
+	def merge(self, mode, is_last, pixels=None):
+		"""Add the finished bake, or other pixels, to the pixels and the channels of the previous image that have to stay the same"""
+		if pixels is None:
+			pixels = ub.get_pixels(self.image)
 		# A pixel comes from up to 4 x 4 samples. Blender isn't exact when it reduces them, so round to a number of samples.
 		values, alpha = pixels[..., :3], np.round(pixels[..., 3] * 16) / 16
 		background = np.array(self.background[:3], dtype=np.float32)
@@ -650,13 +656,15 @@ def get_background(mode):
 	return mode.color
 
 
-def setup_image(warnings, mode, name, size, sampling_scale, tiles, channel=None, earlier=None):
-	"""earlier: target of the previous bake, if there are several ones for the channels of the same image"""
+def setup_image(warnings, mode, name, size, sampling_scale, tiles, channel=None, earlier=None, color_space=None, is_float=None):
+	"""earlier: target of the previous bake, if there are several ones for the channels of the same image
+	color_space, is_float: format of the image, if it isn't the one in the settings"""
 	color = background = get_background(mode)
 	if mode.invert:
 		# The background is going to be inverted too with the finished image
 		color = (*(1 - channel for channel in color[:3]), color[3])
-	is_float_32 = prefs().bake_32bit_float == '32'
+	is_float_32 = prefs().bake_32bit_float == '32' if is_float is None else is_float
+	wanted = color_space or tt_settings().bake_color_space
 
 	alternatives = {
 		'Non-Color': 'Utility - Linear - sRGB', 'sRGB': 'Utility - sRGB - Texture',
@@ -694,7 +702,7 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles, channel=None,
 			# The color space has no effect on the alpha
 			expected_spaces = data_spaces if channel != 'A' else {previous_space}
 		else:
-			expected_spaces = {tt_settings().bake_color_space, None}
+			expected_spaces = {wanted, None}
 		if (previous_size, previous_image.is_float) != (size, is_float_32) or previous_space not in expected_spaces:
 			warnings.append("'{}' {}, so it keeps its format: {} x {}, {} bit{}".format(
 				name, "has other channels" if is_shared else "isn't cleared", *previous_size,
@@ -723,11 +731,10 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles, channel=None,
 			image.alpha_mode = 'CHANNEL_PACKED'
 		else:
 			image.alpha_mode = previous_image.alpha_mode if is_kept else 'NONE'
-		wanted = tt_settings().bake_color_space
 		if previous_space or is_data:
 			color_space = choose_color_space(image, (previous_space,) if previous_space else data_spaces)
 		else:
-			color_space = choose_color_space(image, (wanted, alternatives[wanted]))
+			color_space = choose_color_space(image, (wanted, alternatives.get(wanted, wanted)))
 			if color_space and color_space != wanted:
 				warnings.append(f"Color Space '{wanted}' is not available, using '{color_space}'")
 				tt_settings().bake_color_space = color_space
