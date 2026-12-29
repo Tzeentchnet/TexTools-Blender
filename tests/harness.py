@@ -102,6 +102,11 @@ def reset():
 	sub('settings').sets = []
 
 
+def get_images():
+	"""All the images, without the ones that Blender makes at the start"""
+	return [image for image in bpy.data.images if image.source != 'VIEWER']
+
+
 class TestCase(unittest.TestCase):
 	@classmethod
 	def setUpClass(cls):

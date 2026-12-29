@@ -349,6 +349,8 @@ The next bakes keep using that file for the image, but they don't write to it. S
 
 The default folder is `textures`, next to the Blender file, so save the Blender file first. If an image can't be saved, a message appears in the status bar, and you still have the bake.
 
+Files with the extension `.exr` always have 32 bits. When you save an 8-bit image as `.exr` with the save button, the image gets 32 bits too, and keeps them in the next bakes. Don't use **Image > Save As** in the UV Editor for this, because Blender makes 8-bit images darker in these files. If the image already has another file, the save button isn't there. Set **Image depth** to 32 Bit in the [preferences](#preferences) and bake again, and you get a new image to save.
+
 ### Keep Part Of An Image
 
 A bake replaces the whole image. Turn off **Clear Image** in the Baking panel to change only the pixels of the objects that you bake, and their padding. It's the same option as in the render settings of Blender. Use it to repeat the bake of some objects, or to fill a shared image one object at a time:
@@ -390,7 +392,7 @@ To store a mask together with a color, bake Base Color into **RGB** and the mask
 - **Clear Image** only affects the channel that you bake. Turn it off to [keep the pixels of other objects](#keep-part-of-an-image) in the same channel.
 - The image keeps its size and depth for the sake of the other channels. To change them, delete the image from the list and bake all the maps again.
 - Masks are stored without any color space, so **CS** only appears for **RGB**. In the game engine, turn off sRGB for an image with masks in R, G, or B. If you open the file in Blender again, set its **Color Space** to **Non-Color** and its **Alpha** to **Channel Packed**.
-- With a map in **A**, save the image as `.png`, or as `.exr` if it has 32 bits. TexTools doesn't save it in formats that would lose the alpha or change the colors.
+- With a map in **A**, save the image as `.exr`, or as `.png` if it has 8 bits. TexTools doesn't save it in formats that would lose the alpha or change the colors.
 - UDIM images can't be packed.
 
 ### Preview The Result
@@ -487,6 +489,7 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. |
 | Parts of other objects appear in the bake | Lower **Cage Extrusion**, set a **Ray Distance**, or use **Explode**. |
 | The normal map looks inverted in another program | Change **Swizzle Coordinates** in the preferences. |
+| "... has UDIM Tiles with 8 bits" | TexTools can't save this image as `.exr`. Save it as `.png`, or set **Image depth** to 32 Bit in the preferences and bake again. |
 | Bands in smooth normal maps | Set **Image depth** to 32 Bit in the preferences, and save as `.exr`. |
 | An object without a high poly gives a flat normal map or curvature | These modes need a high poly. Try the bevel modes. |
 
@@ -581,7 +584,7 @@ Open **Edit > Preferences > Add-ons**, search for TexTools, and open its entry.
 | --- | --- |
 | Baking Device | Uses the device of the render settings (**Default**), or always the **CPU** or the **GPU**. |
 | Swizzle Coordinates | Sets the green channel of normal maps: **Y+** for OpenGL (Blender, Unity) or **Y−** for DirectX (Unreal Engine). |
-| Image depth | Creates 8-bit or 32-bit images. |
+| Image depth | Creates 8-bit or 32-bit images. An image that is saved as `.exr` always has 32 bits. |
 | Bake Color Space | Sets the color space that TexTools picks for each bake mode. **Standard** uses sRGB for everything except normal maps. **PBR typical** uses Linear for everything except color maps. The **ACES** options do the same with ACES names. |
 | Bake background | Replaces the default background colors with your own. The color then also appears in the Baking panel as **BG**. |
 | Detect Objects with Subdiv or Bevel Mods | Treats these objects as high poly when several objects are selected. |

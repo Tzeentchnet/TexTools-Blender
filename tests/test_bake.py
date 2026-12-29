@@ -478,7 +478,7 @@ class BakeResults(BakeCase):
 				self.assertClose(self.pixel(baked)[:3], (0, 1, 0), 0.03)
 				self.assertEqual([i.name for i in bpy.data.images if 'base_color' in i.name], ["plane_base_color"])
 				self.assertEqual(node.image, baked)
-				self.assertEqual(baked.source, 'FILE' if extension in ('png', 'jpg') else 'GENERATED')
+				self.assertEqual((baked.source, baked.is_float), ('FILE' if extension else 'GENERATED', extension == 'exr'))
 
 	def test_rebake_over_saved_image(self):
 		"""The size and the background of the new bake replace the ones of the file."""
@@ -507,12 +507,12 @@ class BakeResults(BakeCase):
 					self.assertClose(self.pixel(baked, 0.25)[:3], (1, 0, 0), 0.02)
 					self.assertClose(self.pixel(baked, 0.75)[:3], (0, 0, 0), 0.02)
 
-	def saved(self, path):
-		"""Color at the center of a file"""
+	def saved(self, path, channels=3, u=0.5):
+		"""Color in the middle row of a file"""
 		image = bpy.data.images.load(path)
 		image.colorspace_settings.name = 'Non-Color'
 		try:
-			return self.pixel(image)[:3]
+			return self.pixel(image, u)[:channels]
 		finally:
 			bpy.data.images.remove(image)
 
@@ -560,6 +560,240 @@ class BakeResults(BakeCase):
 			self.bake('base_color', obj)
 			self.assertClose(self.saved(path), (0, 1, 0), 0.02)
 			self.assertEqual(os.listdir(root), ["chosen.tga"])
+
+	def test_8_bit_exr(self):
+		"""Blender saves the values of an 8 bit image as if they were sRGB. The image gets the 32 bits of its file."""
+		import tempfile
+		for color_space in ('Non-Color', 'sRGB'):
+			for packed in (False, True):
+				with self.subTest(color_space=color_space, packed=packed), tempfile.TemporaryDirectory() as root:
+					self.setUp()
+					path = os.path.join(root, "chosen.exr")
+					material = new_material("m", Base_Color=(0.8, 0.5, 0.05, 1))
+					obj = full_plane("thing", material=material)
+					image = self.bake('base_color', obj, color_space=color_space)
+					self.assertFalse(image.is_float)
+					expected = self.pixel(image)
+					self.assertClose(expected[1], 0.735 if color_space == 'sRGB' else 0.5, 0.005)
+					user = new_material("user").node_tree.nodes.new('ShaderNodeTexImage')
+					user.image = image
+					if packed:
+						image.pack()
+					self.run_op('uv.textools_texture_save', name=image.name, filepath=path)
+					self.assertClose(self.saved(path), expected[:3], 1e-4)
+					self.assertEqual((image.is_float, image.source, image.is_dirty, bool(image.packed_file)), (True, 'FILE', False, packed))
+					self.assertEqual((image.name, image.colorspace_settings.name, user.image), ("thing_base_color", color_space, image))
+					self.assertEqual([i.name for i in get_images()], ["thing_base_color"])
+					opened = bpy.data.images.load(path)
+					if color_space == 'sRGB':
+						self.assertEqual(opened.colorspace_settings.name, 'sRGB')
+					self.assertClose(self.pixel(opened)[:3], self.pixel(image)[:3], 1e-4)
+					bpy.data.images.remove(opened)
+
+					# The next bakes go into the same file, in every way to write the pixels
+					tt().padding = 0
+					for i, (color, side, clear) in enumerate((((1, 0, 0), None, True), ((0, 0.5, 0), 0, True), ((0, 0.5, 1), 1, False), ((0, 0, 0.5), 0, False))):
+						tt().bake_autosave = i > 0
+						principled(material).inputs['Base Color'].default_value = (*color, 1)
+						if side is not None:
+							self.set_uvs(obj, side)
+						bpy.context.scene.render.bake.use_clear = clear
+						try:
+							image = self.bake('base_color', obj, color_space=color_space)
+						finally:
+							bpy.context.scene.render.bake.use_clear = True
+						self.assertEqual((image.is_float, os.path.basename(image.filepath), user.image), (True, "chosen.exr", image))
+						if i == 0:
+							self.assertClose(self.saved(path), expected[:3], 1e-4)
+					saved = bpy.data.images.load(path)
+					saved.colorspace_settings.name = 'Non-Color'
+					half = 0.7354 if color_space == 'sRGB' else 0.5
+					self.assertClose(self.pixel(saved, 0.25), (0, 0, half, 1), 1e-3)
+					self.assertClose(self.pixel(saved, 0.75), (0, half, 1, 1), 1e-3)
+					self.assertEqual(os.listdir(root), ["chosen.exr"])
+
+	def test_8_bit_exr_with_transparency(self):
+		"""Depending on the alpha mode, Blender changes the color or the alpha when it loads one of these files."""
+		import tempfile, itertools
+		for alpha_mode, color_space in itertools.product(('STRAIGHT', 'PREMUL', 'CHANNEL_PACKED', 'NONE'), ('sRGB', 'Non-Color')):
+			with self.subTest(alpha_mode=alpha_mode, color_space=color_space), tempfile.TemporaryDirectory() as root:
+				reset()
+				image = bpy.data.images.new("texture", 4, 4, alpha=True)
+				image.alpha_mode = alpha_mode
+				image.colorspace_settings.name = color_space
+				image.pixels = [0.8, 0.8, 0.8, 0.5] * 16
+				# The second time, it's already a 32 bit image
+				for name in ("texture.exr", "again.exr", "third.exr"):
+					path = os.path.join(root, name)
+					self.run_op('uv.textools_texture_save', name="texture", filepath=path)
+					saved = bpy.data.images.load(path)
+					saved.alpha_mode = 'CHANNEL_PACKED'
+					saved.colorspace_settings.name = 'Non-Color'
+					self.assertClose(self.pixel(saved), (0.8, 0.8, 0.8, 0.502), 2e-3)
+					bpy.data.images.remove(saved)
+					self.assertEqual((image.alpha_mode, image.is_float, image.is_dirty), (alpha_mode, True, False))
+
+	def test_material_alpha_stays_in_the_files(self):
+		"""Blender drops it when it loads an image without transparency, and that image may be saved again."""
+		import tempfile
+		bake = bpy.context.scene.render.bake
+		for extension, depth in (('png', '8'), ('exr', '8'), ('exr', '32')):
+			for color_space in ('sRGB', 'Non-Color'):
+				with self.subTest(extension=extension, depth=depth, color_space=color_space), tempfile.TemporaryDirectory() as root:
+					self.setUp()
+					tt().padding = 0
+					material = new_material("m", Base_Color=(0.5, 0.5, 0.5, 1))
+					principled(material).inputs['Alpha'].default_value = 0.25
+					obj = full_plane("thing", material=material)
+					prefs().bake_32bit_float = depth
+					try:
+						image = self.bake('diffuse', obj, color_space=color_space)
+						self.assertEqual(image.alpha_mode, 'NONE')
+						paths = [os.path.join(root, f"{i}.{extension}") for i in range(3)]
+						contents = []
+						for path in paths:
+							self.run_op('uv.textools_texture_save', name=image.name, filepath=path)
+							contents.append(self.saved(path, 4))
+							self.assertEqual((image.alpha_mode, image.is_dirty, bpy.path.abspath(image.filepath)), ('NONE', False, path))
+						self.assertClose(contents[0][3], 0.25, 0.005)
+						self.assertClose(contents[1], contents[0], 1e-4)
+						self.assertClose(contents[2], contents[0], 1e-4)
+
+						# Also in the part of the image that isn't baked again
+						self.set_uvs(obj, 1)
+						bake.use_clear, tt().bake_autosave = False, True
+						image = self.bake('diffuse', obj, color_space=color_space)
+						self.assertClose(self.saved(paths[2], 4, 0.25), contents[0], 1e-4)
+						self.assertEqual(image.alpha_mode, 'NONE')
+					finally:
+						bake.use_clear = True
+						prefs().bake_32bit_float = '8'
+
+	def test_material_alpha_stays_in_the_tiles(self):
+		"""The image is loaded again only if the files of all the tiles are there."""
+		import tempfile
+		for missing in (False, True):
+			with self.subTest(missing=missing), tempfile.TemporaryDirectory() as root:
+				self.setUp()
+				material = new_material("m", Base_Color=(0.5, 0.5, 0.5, 1))
+				principled(material).inputs['Alpha'].default_value = 0.25
+				tiled = bpy.data.images.new("tiles", 16, 16, tiled=True)
+				tiled.tiles.new(1002)
+				material.node_tree.nodes.new('ShaderNodeTexImage').image = tiled
+				prefs().bake_32bit_float = '32'
+				try:
+					image = self.bake('diffuse', full_plane("thing", material=material), color_space='sRGB')
+				finally:
+					prefs().bake_32bit_float = '8'
+				self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(root, "a.exr"))
+				expected = self.saved(os.path.join(root, "a.1001.exr"), 4)
+				self.assertClose(expected[3], 0.25, 0.005)
+				if missing:
+					os.remove(os.path.join(root, "a.1002.exr"))
+				self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(root, "b.exr"))
+				self.assertClose(self.saved(os.path.join(root, "b.1001.exr"), 3 if missing else 4), expected[:3 if missing else 4], 1e-4)
+				self.assertClose(self.saved(os.path.join(root, "b.1002.exr")), (0, 0, 0), 1e-4)
+
+	def test_autosave_packed_image(self):
+		"""Blender loads the copy in its own file, so it must not be older than the external file."""
+		import tempfile
+		for extension, depth in (('png', '8'), ('tga', '8'), ('exr', '32')):
+			for color_space in ('sRGB', 'Non-Color'):
+				for tiles in ((), (1001, 1002)):
+					with self.subTest(extension=extension, color_space=color_space, tiles=tiles), tempfile.TemporaryDirectory() as root:
+						self.setUp()
+						material = new_material("m", Base_Color=(0.2, 0.2, 0.2, 1))
+						if tiles:
+							tiled = bpy.data.images.new("tiles", 16, 16, tiled=True)
+							tiled.tiles.new(1002)
+							material.node_tree.nodes.new('ShaderNodeTexImage').image = tiled
+						obj = full_plane("thing", material=material)
+						prefs().bake_32bit_float = depth
+						try:
+							image = self.bake('base_color', obj, color_space=color_space)
+							image.pack()
+							path = os.path.join(root, "chosen." + extension)
+							if tiles:
+								# Keep the packed image, because a new bake makes another one
+								image.pixels = [0, 0.5, 1, 1] * self.SIZE ** 2
+							else:
+								self.run_op('uv.textools_texture_save', name=image.name, filepath=path)
+								principled(material).inputs['Base Color'].default_value = (0, 0.5, 1, 1)
+								tt().bake_autosave = True
+								image = self.bake('base_color', obj, color_space=color_space)
+								self.assertEqual(bpy.path.abspath(image.filepath), path)
+						finally:
+							prefs().bake_32bit_float = '8'
+						if tiles:
+							self.run_op('uv.textools_texture_save', name=image.name, filepath=path)
+						names = sorted(os.listdir(root))
+						self.assertEqual(names, [f"chosen.{tile}.{extension}" for tile in tiles] or ["chosen." + extension])
+						external = []
+						for name in names:
+							with open(os.path.join(root, name), 'rb') as file:
+								external.append(file.read())
+						self.assertCountEqual([file.packed_file.data for file in image.packed_files], external)
+						self.assertFalse(image.is_dirty)
+						# Like opening the Blender file again
+						before = self.pixel(image)
+						image.colorspace_settings.name = image.colorspace_settings.name
+						self.assertClose(self.pixel(image), before, 0.005 if depth == '8' or tiles else 1e-4)
+
+	def test_8_bit_exr_saved_by_blender(self):
+		"""Its values are wrong, so they must not come back in place of the ones in the memory."""
+		import tempfile
+		for color_space in ('Non-Color', 'sRGB'):
+			for clear in (True, False):
+				with self.subTest(color_space=color_space, clear=clear), tempfile.TemporaryDirectory() as root:
+					self.setUp()
+					tt().padding = 0
+					obj = full_plane("thing", material=new_material("m", Base_Color=(0.5, 0.5, 0.5, 1)))
+					image = self.bake('base_color', obj, color_space=color_space)
+					image.file_format, image.filepath_raw = 'OPEN_EXR', os.path.join(root, "blender.exr")
+					image.save()
+					expected = self.pixel(image)
+					self.set_uvs(obj, 0)
+					bpy.context.scene.render.bake.use_clear = clear
+					try:
+						image = self.bake('base_color', obj, color_space=color_space)
+					finally:
+						bpy.context.scene.render.bake.use_clear = True
+					self.assertFalse(image.is_float)
+					self.assertClose(self.pixel(image, 0.25), expected, 1e-4)
+					self.assertClose(self.pixel(image, 0.75), (0, 0, 0, 1) if clear else expected, 1e-4)
+
+	def test_8_bit_exr_problems(self):
+		"""When the image can't be saved, it stays as it was."""
+		import tempfile
+		material = new_material("m", Base_Color=(0, 0.5, 0, 1))
+		obj = full_plane("thing", material=material)
+		with tempfile.TemporaryDirectory() as root:
+			open(os.path.join(root, "a file"), 'w').close()
+			image = self.bake('base_color', obj)
+			image.pack()
+			with self.assertRaises(RuntimeError):
+				self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(root, "a file", "x.exr"))
+			self.assertEqual((image.is_float, image.filepath, bool(image.packed_file)), (False, "", True))
+			self.assertClose(self.pixel(image)[:3], (0, 0.5, 0), 0.005)
+			self.assertEqual([i.name for i in get_images()], ["thing_base_color"])
+
+			# Only the pixels of the first tile are available
+			tiled = bpy.data.images.new("tiles", 16, 16, tiled=True)
+			tiled.tiles.new(1002)
+			material.node_tree.nodes.new('ShaderNodeTexImage').image = tiled
+			image = self.bake('base_color', obj)
+			with self.assertRaisesRegex(RuntimeError, "UDIM Tiles with 8 bits, save it as .png"):
+				self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(root, "x.exr"))
+			self.assertEqual((image.source, image.filepath), ('TILED', ""))
+			self.assertEqual(os.listdir(root), ["a file"])
+			prefs().bake_32bit_float = '32'
+			try:
+				image = self.bake('base_color', obj)
+			finally:
+				prefs().bake_32bit_float = '8'
+			self.run_op('uv.textools_texture_save', name=image.name, filepath=os.path.join(root, "x.exr"))
+			self.assertClose(self.saved(os.path.join(root, "x.1002.exr")), (0, 0, 0), 0.005)
+			self.assertClose(self.saved(os.path.join(root, "x.1001.exr")), (0, 0.5, 0), 0.005)
 
 	def test_autosave_several_sets(self):
 		import tempfile
@@ -943,7 +1177,7 @@ class BakeKeep(BakeCase):
 		self.assertClose(self.pixel(image, 0.75)[:3], (1, 1, 1), 0.02)
 		# An image that doesn't exist yet belongs to the same set
 		bake('roughness', two, "one_roughness")
-		self.assertEqual(sorted(image.name for image in bpy.data.images), ["one_base_color", "one_metallic", "one_roughness"])
+		self.assertEqual(sorted(image.name for image in get_images()), ["one_base_color", "one_metallic", "one_roughness"])
 
 		bpy.context.scene.render.bake.use_clear = True
 		bake('metallic', two, "two_metallic")
@@ -1183,7 +1417,7 @@ class BakePack(BakeCase):
 							finally:
 								prefs().bake_32bit_float = '8'
 							after = self.pixels(image)
-							self.assertEqual((image.is_float, image.alpha_mode, len(bpy.data.images)), (depth == '32', 'CHANNEL_PACKED', 1))
+							self.assertEqual((image.is_float, image.alpha_mode, len(get_images())), (depth == '32', 'CHANNEL_PACKED', 1))
 							self.assertLess(abs(after[..., i] - 0.75).max(), 0.003)
 							others = [other for other in range(4) if other != i]
 							self.assertTrue((after[..., others] == before[..., others]).all())
@@ -1399,7 +1633,7 @@ class BakePack(BakeCase):
 		import tempfile
 		obj = full_plane("thing", material=new_material("m", Metallic=0.5))
 		for depth, extension, channel, problem in (
-				('8', 'jpg', 'A', "save it as .png"), ('8', 'jpg', 'R', None), ('8', 'tga', 'A', None), ('32', 'png', 'A', "save it as .exr"),
+				('8', 'jpg', 'A', "save it as .png"), ('8', 'jpg', 'R', None), ('8', 'tga', 'A', None), ('8', 'exr', 'A', None), ('32', 'png', 'A', "save it as .exr"),
 				('32', 'png', 'R', None), ('32', 'tif', 'A', None), ('32', 'exr', 'A', None)):
 			with self.subTest(depth=depth, extension=extension, channel=channel), tempfile.TemporaryDirectory() as root:
 				for image in list(bpy.data.images):
@@ -1451,7 +1685,7 @@ class BakePack(BakeCase):
 					prefs().bool_clean_roughness = False
 		self.assertClose(self.pixel(image, 0.25), (0.2, 0, 0.4, 1), 0.003)
 		self.assertClose(self.pixel(image, 0.75), (0.6, 0, 0.8, 1), 0.003)
-		self.assertEqual(len(bpy.data.images), 1)
+		self.assertEqual(len(get_images()), 1)
 		# Without packing, the same set is used for the image of the mode
 		tt().bake_pack = False
 		self.pack('R', 'metallic', two, name="one_metallic", clear=False)
@@ -1464,7 +1698,7 @@ class BakePack(BakeCase):
 		self.pack('G', 'metallic', *objects, name="two_packed")
 		self.assertClose(self.pixel(self.image("one_packed")), (0, 0.2, 0, 1), 0.003)
 		self.assertClose(self.pixel(self.image("two_packed")), (0, 0.6, 0, 1), 0.003)
-		self.assertEqual(len(bpy.data.images), 2)
+		self.assertEqual(len(get_images()), 2)
 
 	def test_used_image(self):
 		"""The materials can already read the channels that are baked again."""
@@ -1512,12 +1746,12 @@ class BakePack(BakeCase):
 		for clear in (True, False):
 			with self.subTest(clear=clear), self.assertRaisesRegex(RuntimeError, "turn off Pack Channels"):
 				self.pack('R', 'metallic', obj, clear=clear)
-		self.assertEqual([image.name for image in bpy.data.images], ["tiles"])
+		self.assertEqual([image.name for image in get_images()], ["tiles"])
 		node.image = None
 		tiled.name = "thing_packed"
 		with self.assertRaisesRegex(RuntimeError, "turn off Pack Channels"):
 			self.pack('R', 'metallic', obj)
-		self.assertEqual((len(bpy.data.images), tiled.name, tiled.source), (1, "thing_packed", 'TILED'))
+		self.assertEqual((len(get_images()), tiled.name, tiled.source), (1, "thing_packed", 'TILED'))
 
 	def test_failure(self):
 		before = self.pixels(self.noise())
@@ -1534,7 +1768,7 @@ class BakePack(BakeCase):
 					self.pack('R', 'metallic', full_plane(name, material=new_material(name)))
 		finally:
 			op_bake.cycles_bake = original
-		self.assertEqual([image.name for image in bpy.data.images], ["thing_packed"])
+		self.assertEqual([image.name for image in get_images()], ["thing_packed"])
 		self.assertTrue((self.pixels(bpy.data.images["thing_packed"]) == before).all())
 
 
@@ -1552,7 +1786,7 @@ class BakeToColors(BakeCase):
 		bpy.context.scene.TT_bake_mode = mode + '.bip'
 		sub('settings').sets = sub('utilities.utilities_bake').get_bake_sets()
 		self.run_op('uv.textools_bake')
-		self.assertFalse([image.name for image in bpy.data.images if image.source != 'VIEWER'])
+		self.assertFalse(get_images())
 
 	def grid(self, name, left=0.0, right=1.0, z=0.0, material=None, uv=True):
 		"""Two quads side by side"""
@@ -1844,6 +2078,7 @@ class BakeState(BakeCase):
 			obj.data.color_attributes.new(name, 'BYTE_COLOR', 'CORNER')
 		obj.data.color_attributes.active_color_name = 'second'
 		obj.data.color_attributes.default_color_name = 'first'
+		self.bake('thickness', obj)  # Blender adds a library the first time that a material is loaded from a file
 		try:
 			for mode in ('diffuse', 'normal_tangent', 'normal_object', 'id_material', 'id_element', 'ao', 'curvature', 'cavity', 'thickness'):
 				with self.subTest(mode=mode):

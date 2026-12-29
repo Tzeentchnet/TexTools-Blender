@@ -581,10 +581,13 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 	is_file = bool(
 		previous_image and previous_image.source == ('TILED' if tiles else 'FILE') and
 		os.path.isfile(previous_image.filepath_from_user()))
+	if is_file and previous_image.file_format == 'OPEN_EXR':
+		# These files have no 8 bit version. If Blender saved one from an 8 bit image, the values in it are different.
+		is_file = previous_image.is_float
+		is_float_32 = is_float_32 or is_file
 	if previous_image and previous_image.source == 'FILE' and (channel or not bpy.context.scene.render.bake.use_clear):
 		is_internal = previous_image.packed_file is not None
-		# Blender 5.0 and 5.1 make an image darker if it was packed in the Blender file, and it's linear without loading it
-		if previous_image.is_float and not previous_image.is_dirty and (settings.bversion >= 5.2 if is_internal else is_file):
+		if previous_image.is_float and ub.is_saved(previous_image):
 			ub.load_values(previous_image)
 		is_file = is_file or is_internal
 	has_pixels = bool(previous_image and 0 not in previous_image.size)
@@ -688,7 +691,8 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles):
 		target.is_kept = is_kept
 		target.background = background
 		if is_kept or is_shared:
-			target.previous_pixels = ub.get_pixels(previous_image)
+			with ub.exact_values(previous_image):
+				target.previous_pixels = ub.get_pixels(previous_image)
 
 	set_image_as_background(image)
 	return target

@@ -4,6 +4,7 @@ import os
 import numpy as np
 from mathutils import Vector
 from math import floor, pi
+from contextlib import contextmanager
 
 from . import utilities_color
 from . import utilities_ui
@@ -255,17 +256,81 @@ def check_format(image, file_format):
 		raise RuntimeError(f"'{image.name}' has a map in the alpha, save it as {'.exr' if image.is_float else '.png'}")
 
 
+def is_saved(image):
+	"""Whether the image has the same content after loading it again"""
+	if image.source not in {'FILE', 'TILED'} or image.is_dirty:
+		return False
+	if image.packed_file:
+		# Blender 5.0 and 5.1 make a 32 bit image darker if it was packed without having a file
+		return settings.bversion >= 5.2
+	path = bpy.path.abspath(image.filepath_raw, library=image.library)
+	return all(os.path.isfile(path.replace('<UDIM>', str(tile.number))) for tile in image.tiles)
+
+
 def load_values(image):
 	"""Make sure that a 32 bit image without unsaved changes holds linear values.
 	Since Blender 5.2 they are in the color space of the image, until it's loaded from its file."""
 	# This is enough to load it. The reload method would also replace an image packed in the Blender file with the external one.
 	image.colorspace_settings.name = image.colorspace_settings.name
-	tuple(image.size)  # Read the file now, and not when the image is needed, because it may be gone by then
+	# Read the files now, and not when they are needed, because the image may have another path by then
+	for size in (image.size, *(tile.size for tile in image.tiles)):
+		tuple(size)
+
+
+@contextmanager
+def exact_values(image):
+	"""Get the values that a 32 bit image has in its file. Depending on the alpha mode, Blender loads other ones:
+	the alpha becomes 1, although a bake may have stored the one of the material, or the color is multiplied by it."""
+	alpha_mode = image.alpha_mode
+	is_changed = alpha_mode != 'CHANNEL_PACKED' and image.is_float and not image.colorspace_settings.is_data and is_saved(image)
+	if is_changed:
+		image.alpha_mode = 'CHANNEL_PACKED'
+		load_values(image)
+	try:
+		yield
+	finally:
+		if is_changed:
+			image.alpha_mode = alpha_mode
+			load_values(image)
+
+
+def convert_to_exr(image):
+	"""Turn an 8 bit image into the 32 bit one of its .exr file. Blender itself saves darker values,
+	because it converts them as if they were sRGB, whatever the color space is."""
+	if image.source == 'TILED':
+		# Only the pixels of the first tile can be accessed from Python
+		raise RuntimeError(f"'{image.name}' has UDIM Tiles with 8 bits, save it as .png or bake it with 32 bits")
+
+	copy = bpy.data.images.new(image.name, *image.size, alpha=True, float_buffer=True, is_data=True)
+	try:
+		set_pixels(copy, get_pixels(image))
+		copy.file_format = image.file_format
+		copy.filepath_raw = image.filepath_raw
+		copy.save()
+	finally:
+		bpy.data.images.remove(copy)
+
+	if image.packed_file:
+		# It would be loaded instead of the file
+		image.unpack(method='REMOVE')
+	image.source = 'FILE'
+	load_values(image)
+	with exact_values(image):
+		image.save()  # Again, to store the color space in the file
 
 
 def write_image(image):
 	"""Update the file of the image"""
-	image.save()
+	is_internal = image.packed_file is not None
+	if image.file_format == 'OPEN_EXR' and not image.is_float:
+		convert_to_exr(image)
+	else:
+		image.save()
+		if is_internal:
+			# Blender keeps the old copy in its own file, and would load it instead of the new one
+			image.unpack(method='REMOVE')
+	if is_internal:
+		image.pack()
 	if settings.bversion >= 5.2 and image.is_float:
 		# Do it now, because there is no way to know what the image holds once it has new changes
 		load_values(image)
@@ -281,14 +346,15 @@ def save_image(image, filepath):
 		filepath = f"{root.removesuffix(number)}.<UDIM>{extension}"
 
 	pre_format, pre_path = image.file_format, image.filepath_raw
-	image.file_format = file_formats[extension.lower()]
-	image.filepath_raw = filepath
-	try:
-		write_image(image)
-	except RuntimeError:
-		image.file_format = pre_format
-		image.filepath_raw = pre_path
-		raise
+	with exact_values(image):
+		image.file_format = file_formats[extension.lower()]
+		image.filepath_raw = filepath
+		try:
+			write_image(image)
+		except RuntimeError:
+			image.file_format = pre_format
+			image.filepath_raw = pre_path
+			raise
 
 
 def invert_image(image):
