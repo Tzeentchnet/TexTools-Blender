@@ -58,7 +58,6 @@ def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_u
 
 	bpy.ops.object.mode_set(mode='EDIT')
 
-	selection_mode = bpy.context.scene.tool_settings.uv_select_mode
 	pre_sync = bpy.context.scene.tool_settings.use_uv_select_sync
 	if pre_sync == True:
 		bpy.context.scene.tool_settings.use_uv_select_sync = False
@@ -75,7 +74,7 @@ def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_u
 	bm = bmesh.from_edit_mesh(mesh_obj.data)
 	uv_layers = bm.loops.layers.uv.verify()
 
-	faces_by_island = utilities_uv.getSelectionIslands(bm, uv_layers, need_faces_selected=False)
+	faces_by_island = utilities_uv.getSelectionIslands(bm, uv_layers)
 
 	if not faces_by_island:
 		bpy.data.objects.remove(bpy.data.objects[obj_name], do_unlink=True)
@@ -154,14 +153,9 @@ def create_uv_mesh(self, context, obj, sk_create=True, bool_scale=True, delete_u
 	if restore_selected:	# For the Relax operator
 		bpy.ops.uv.select_all(action='DESELECT')
 		for faces in faces_by_island:
-			for face in faces:
-				for loop in face.loops:
-					utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
+			utilities_uv.set_selected_faces(faces)
 
 	if mode == 'EDIT' and not restore_selected:
-		# Workaround for selection not flushing properly from loops to EDGE Selection Mode, apparently since UV edge selection support was added to the UV space
-		bpy.ops.uv.select_mode(type='VERTEX')
-		bpy.context.scene.tool_settings.uv_select_mode = selection_mode
 		bpy.ops.object.mode_set(mode='OBJECT')
 		bpy.ops.object.mode_set(mode=mode)
 	else:

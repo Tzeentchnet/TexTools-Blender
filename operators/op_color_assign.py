@@ -1,10 +1,8 @@
 import bpy
 
 from ..utilities import utilities_color
-from ..settings import tt_settings, prefs
+from ..settings import tt_settings
 
-
-gamma = 2.2
 
 
 class op(bpy.types.Operator):
@@ -17,8 +15,6 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
-			return False
 		if not bpy.context.active_object:
 			return False
 		if bpy.context.active_object not in bpy.context.selected_objects:
@@ -66,15 +62,10 @@ def assign_color(self, context, index):
 			bpy.ops.object.material_slot_assign()
 
 		else:  # mode == VERTEXCOLORS
-			color = utilities_color.get_color(index).copy()
-			if prefs().bool_color_id_vertex_color_gamma:
-				# Fix Gamma
-				color[0] = pow(color[0], 1/gamma)
-				color[1] = pow(color[1], 1/gamma)
-				color[2] = pow(color[2], 1/gamma)
+			color = utilities_color.get_vertex_color(index)
 
 			bpy.ops.object.mode_set(mode='OBJECT')
-			layer = utilities_color.ensure_color_layer(obj.data, 'TexTools_colorID')
+			layer = utilities_color.ensure_color_layer(obj.data, utilities_color.color_id_layer_name)
 			if not layer:
 				self.report({'ERROR_INVALID_INPUT'}, "Object does not support color attributes")
 				return {'CANCELLED'}

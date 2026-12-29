@@ -42,7 +42,7 @@ size_textures = [
 ]
 
 # Preview collections created in the register function.
-preview_icons = previews.new(max_size=(32, 32))
+preview_icons: 'previews.ImagePreviewCollection | None' = None
 thumbnail_previews: 'previews.ImagePreviewCollection | None' = None
 
 
@@ -144,7 +144,8 @@ def on_bakemode_set(self, context):
 
 
 def register():
-	global thumbnail_previews
+	global preview_icons, thumbnail_previews
+	preview_icons = previews.new(max_size=(32, 32))
 	thumbnail_previews = previews.new(max_size=(128, 128))
 
 	# This is an EnumProperty for storing all images
@@ -157,10 +158,10 @@ def register():
 
 
 def unregister():
-	try:
-		previews.remove(thumbnail_previews)
-		previews.remove(preview_icons)
-		# del bpy.types.Scene.TT_bake_mode
+	global preview_icons, thumbnail_previews
+	del bpy.types.Scene.TT_bake_mode	# Its items refer to the thumbnails
+	for collection in (thumbnail_previews, preview_icons):
+		if collection is not None:
+			previews.remove(collection)
+	preview_icons = thumbnail_previews = None
 
-	except ResourceWarning as e:
-		print(e)

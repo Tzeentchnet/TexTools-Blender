@@ -1,7 +1,8 @@
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Vector
-from math import pi
+from math import floor, pi
 
 from . import utilities_color
 from . import utilities_ui
@@ -16,19 +17,12 @@ keywords_float = ['floater', 'float']
 
 split_chars = [' ', '_', '.', '-']
 
-if settings.bversion >= 4.3:
-	chs = {'ech':27, 'rch':2, 'trch':2, 'ssch':8, 'scch':0, 'mch':1, 'sch':13, 'stch':14, 'ach':15, 'arch':16, 'shch':24, 'shtch':26, 'cch':19, 'crch':20, 'esch':28, 'alch':4}
-elif settings.bversion >= 4.0:
-	chs = {'ech':26, 'rch':2, 'trch':2, 'ssch':7, 'scch':0, 'mch':1, 'sch':12, 'stch':13, 'ach':14, 'arch':15, 'shch':23, 'shtch':25, 'cch':18, 'crch':19, 'esch':27, 'alch':4}
-else:
-	sh = 0		# shift of channels, depends on the Blender version
-	if settings.bversion >= 3.0:
-		sh = 2
-	chs = {'ech':17+sh, 'rch':7+sh, 'ssch':1, 'scch':3, 'mch':4+sh, 'sch':5+sh, 'stch':0, 'shtch':0, 'ach':8+sh, 'arch':9+sh, 'shch':10+sh, 'cch':12+sh, 'crch':13+sh, 'trch':16+sh, 'esch':18+sh, 'alch':19+sh}
-
-allMaterials = []
-allMaterialsNames = []
+# Index for the ID color of each material by session_uid, so the colors are consistent between bakes
+material_ids = {}
 elementsCount = 0
+
+# Tone curve for the curvature, at regular intervals between 0 and 1
+curvature_curve = (0.0, 0.0014, 0.0042, 0.0099, 0.0209, 0.0399, 0.0693, 0.1121, 0.1897, 0.3301, 0.4679, 0.5472, 0.6141, 0.6752, 0.7308, 0.7817, 0.8289, 0.8735, 0.9164, 0.9584, 1)
 
 class BakeMode:
 	def __init__(
@@ -43,7 +37,7 @@ class BakeMode:
 		composite=None,
 		use_project=False,
 		invert=False,
-		relink={'needed':False}
+		channel=None
 	):
 		self.material = material        # Material name from external blend file
 		self.type = type
@@ -52,22 +46,233 @@ class BakeMode:
 		self.color = color              # Background color
 		self.engine = engine            # render engine, by default CYCLES
 		self.params = params            # UI Parameters from scene settings
-		self.composite = composite      # use composite scene to process end result
+		self.composite = composite      # function(image) to process the end result
 		self.use_project = use_project  # Bake projected?
 		self.invert = invert
-		self.relink = relink
+		self.channel = channel          # Name of the Principled BSDF input to bake
 
 
-def node_socket(sockets, names, fallback_index=None):
-	if isinstance(names, str):
-		names = (names,)
-	for name in names:
-		socket = sockets.get(name)
-		if socket:
-			return socket
-	if fallback_index is not None and fallback_index < len(sockets):
-		return sockets[fallback_index]
-	return None
+def get_bsdfs(tree):
+	"""Principled BSDF nodes, each one with the node tree it belongs to, including those inside of node groups"""
+	bsdfs = []
+	if tree:
+		for node in tree.nodes:
+			if node.bl_idname == 'ShaderNodeBsdfPrincipled':
+				bsdfs.append((tree, node))
+			elif node.bl_idname == 'ShaderNodeGroup':
+				bsdfs.extend(get_bsdfs(node.node_tree))
+	return bsdfs
+
+
+def bake_channel(tree, bsdf, channel, use_alpha=False):
+	"""Substitute a BSDF for the emission of the values of one of its inputs, so the other ones can't affect the bake"""
+	def copy_input(source, target):
+		link = source.links[0] if source.is_linked else None
+		if link and not link.is_muted:
+			tree.links.new(link.from_socket, target)
+		elif target.type == 'RGBA' and source.type != 'RGBA':
+			target.default_value = (*[source.default_value]*3, 1)
+		else:
+			target.default_value = source.default_value
+
+	emission = tree.nodes.new('ShaderNodeEmission')
+	copy_input(bsdf.inputs[channel], emission.inputs['Color'])
+	if use_alpha:
+		copy_input(bsdf.inputs['Alpha'], emission.inputs['Strength'])
+	for socket in [link.to_socket for link in bsdf.outputs[0].links]:
+		tree.links.new(emission.outputs[0], socket)
+
+
+def ignore_channel(tree, bsdf, channel):
+	"""The channels whose effect can be ignored have to be equal to 1"""
+	for link in list(bsdf.inputs[channel].links):
+		tree.links.remove(link)
+	bsdf.inputs[channel].default_value = 1
+
+
+class TempMaterials:
+	"""Materials for the objects to be baked, so the original ones are never modified"""
+
+	def __init__(self):
+		self.previous = {}      # Object: original materials
+		self.copies = {}        # Original material: temporary copy
+		self.temp_groups = []   # Node groups are shared by the copies of a material, so they have to be copied too
+		self.spare = None
+		self.loaded = None
+
+
+	def store(self, obj):
+		if obj not in self.previous:
+			self.previous[obj] = [slot.material for slot in obj.material_slots]
+
+
+	def load(self, name, filepath):
+		"""Material from an external blend file"""
+		with bpy.data.libraries.load(filepath, link=False) as (_, data_to):
+			data_to.materials = [name]
+		self.loaded = data_to.materials[0]
+		return self.loaded
+
+
+	def load_uv(self):
+		"""The UVs are only available for baking when the material makes use of them"""
+		self.loaded = bpy.data.materials.new("TT_bake_uv")
+		self.loaded.use_nodes = True
+		tree = self.loaded.node_tree
+		tree.nodes.clear()
+		emission = tree.nodes.new('ShaderNodeEmission')
+		tree.links.new(tree.nodes.new('ShaderNodeUVMap').outputs[0], emission.inputs['Color'])
+		tree.links.new(emission.outputs[0], tree.nodes.new('ShaderNodeOutputMaterial').inputs['Surface'])
+
+
+	def use_loaded(self, obj):
+		if not obj.material_slots:
+			obj.data.materials.append(self.loaded)
+		for slot in obj.material_slots:
+			slot.material = self.loaded
+
+
+	def use_copies(self, obj):
+		for slot in obj.material_slots:
+			# Objects sharing a mesh share the slots too, so the material may be a copy already
+			if slot.material and slot.material not in self.copies.values():
+				if slot.material not in self.copies:
+					material = slot.material.copy()
+					self.copies[slot.material] = material
+					self.copy_groups(material.node_tree, {})
+				slot.material = self.copies[slot.material]
+
+
+	def copy_groups(self, tree, copies):
+		for node in (tree.nodes if tree else ()):
+			if node.bl_idname == 'ShaderNodeGroup' and node.node_tree:
+				if node.node_tree not in copies:
+					group = node.node_tree.copy()
+					copies[node.node_tree] = group
+					self.temp_groups.append(group)
+					self.copy_groups(group, copies)
+				node.node_tree = copies[node.node_tree]
+
+
+	def fill_slots(self, obj):
+		"""A material is needed on every slot, for assigning the baking image to it"""
+		if obj.material_slots and all(slot.material for slot in obj.material_slots):
+			return
+		if not self.spare:
+			self.spare = bpy.data.materials.new("TT_bake_node")
+		if not obj.material_slots:
+			obj.data.materials.append(self.spare)
+		for slot in obj.material_slots:
+			if not slot.material:
+				slot.material = self.spare
+
+
+	def replace_image(self, image, replacement=None):
+		"""Find, and optionally replace, an image in the materials used for baking"""
+		found = False
+		for tree in [material.node_tree for material in self.copies.values() if material.node_tree] + self.temp_groups:
+			for node in tree.nodes:
+				if node.bl_idname == 'ShaderNodeTexImage' and node.image == image and node.name != "TexTools_bake":
+					found = True
+					if replacement:
+						node.image = replacement
+		return found
+
+
+	def set_bake_image(self, obj, image):
+		"""The active image node of the materials is the target of the bake"""
+		for slot in obj.material_slots:
+			nodes = slot.material.node_tree.nodes
+			node = nodes.get("TexTools_bake")
+			if not node:
+				node = nodes.new("ShaderNodeTexImage")
+				node.name = "TexTools_bake"
+			node.image = image
+			node.select = True
+			nodes.active = node
+
+
+	def restore(self):
+		for obj, materials in self.previous.items():
+			if materials:
+				for slot, material in zip(obj.material_slots, materials):
+					slot.material = material
+			elif obj.material_slots:
+				obj.data.materials.clear()
+
+		for material in (*self.copies.values(), self.spare, self.loaded):
+			if material:
+				bpy.data.materials.remove(material)
+		for group in self.temp_groups:
+			bpy.data.node_groups.remove(group)
+		self.__init__()
+
+
+def get_pixels(image):
+	width, height = image.size
+	pixels = np.empty(width * height * image.channels, dtype=np.float32)
+	image.pixels.foreach_get(pixels)
+	return pixels.reshape(height, width, image.channels)
+
+
+def set_pixels(image, pixels):
+	image.pixels.foreach_set(pixels.ravel())
+	image.update()
+
+
+def invert_image(image):
+	if image.source != 'TILED':
+		pixels = get_pixels(image)
+		pixels[..., :3] = 1 - pixels[..., :3]
+		set_pixels(image, pixels)
+		return
+
+	# Only the pixels of the first tile can be accessed from Python, and the operator crashes in background mode
+	if bpy.app.background:
+		raise RuntimeError("UDIM Tiles can't be inverted in background mode")
+	for i in range(len(image.tiles)):
+		image.tiles.active_index = i
+		with bpy.context.temp_override(edit_image=image):
+			bpy.ops.image.invert(invert_r=True, invert_g=True, invert_b=True, invert_a=False)
+	image.tiles.active_index = 0
+
+
+def normal_to_curvature(image):
+	"""Convert a baked tangent space normal map (Y+) into a curvature map"""
+	pixels = get_pixels(image)
+	red, green = pixels[..., 0], pixels[..., 1]
+
+	def shift(values, offset, axis):
+		"""Values at an offset in pixels, repeating those of the borders of the image"""
+		last = values.shape[axis] - 1
+		index = np.arange(last + 1) + floor(offset)
+		factor = offset - floor(offset)
+		result = values.take(np.clip(index, 0, last), axis=axis)
+		if factor:
+			result *= 1 - factor
+			result += factor * values.take(np.clip(index + 1, 0, last), axis=axis)
+		return result
+
+	# Combine the slope variation at increasing distances
+	size = tt_settings().bake_curvature_size
+	curvature = None
+	for distance, factor in ((0.1, 1), (0.2, 0.6), (0.4, 0.5), (0.6, 0.4), (0.8, 0.3), (1, 0.2)):
+		offset = size * distance / 2
+		level = shift(red, offset, 1) - shift(red, -offset, 1)
+		level += shift(green, offset, 0) - shift(green, -offset, 0)
+		level = 0.5 + level / 4
+		# Increase the contrast
+		level = np.where(level < 0.5, level * (6*level - 2), 1 - (4 - 6*level) * (1 - level))
+		# Gaussian blur
+		weights = np.exp(-4.5 * (np.arange(-2, 3) / 2) ** 2)
+		weights /= weights.sum()
+		for axis in (0, 1):
+			level = sum(float(weight) * shift(level, i - 2, axis) for i, weight in enumerate(weights))
+		level = np.interp(level, np.linspace(0, 1, len(curvature_curve)), curvature_curve).astype(np.float32)
+		curvature = level if curvature is None else curvature + (level - curvature) * factor
+
+	pixels[..., :3] = curvature[..., np.newaxis]
+	set_pixels(image, pixels)
 
 
 
@@ -87,71 +292,23 @@ def on_select_bake_mode(mode):
 
 
 def store_bake_settings():
-	# Render Settings
-	render = bpy.context.scene.render
-	cycles = bpy.context.scene.cycles
-	settings.bake_render_engine = render.engine
-	settings.bake_cycles_device = cycles.device
-	settings.bake_cycles_samples = cycles.samples
-	if settings.bversion >= 2.92:
-		settings.bake_target_mode = render.bake.target
-	if settings.bversion < 3:
-		settings.use_progressive_refine = cycles.use_progressive_refine
-	if settings.bversion >= 3:
-		settings.use_denoising = cycles.use_denoising
-
-	# Disable Objects that are meant to be hidden
-	sets = settings.sets
-	objects_sets = []
-	for bset in sets:
-		for obj in bset.objects_low:
-			if obj not in objects_sets:
-				objects_sets.append(obj)
-		for obj in bset.objects_high:
-			if obj not in objects_sets:
-				objects_sets.append(obj)
-		for obj in bset.objects_cage:
-			if obj not in objects_sets:
-				objects_sets.append(obj)
-
-	settings.bake_objects_hide_render = []
-
-	# for obj in bpy.context.view_layer.objects:
-	# 	if obj.hide_render == False and obj not in objects_sets:
-    # 			Check if layer is active:
-	# 		for l in range(0, len(obj.layers)):
-	# 			if obj.layers[l] and bpy.context.scene.layers[l]:
-	# 				settings.bake_objects_hide_render.append(obj)
-	# 				break #sav
-
-	for obj in settings.bake_objects_hide_render:
-		obj.hide_render = True
-		# obj.cycles_visibility.shadow = False
-
+	scene = bpy.context.scene
+	settings.bake_settings = [
+		(owner, name, getattr(owner, name))
+		for owner, names in (
+			(scene.render, ('engine',)),
+			(scene.cycles, ('device', 'samples', 'use_denoising')),
+			(scene.render.bake, (
+				'target', 'margin', 'normal_r', 'normal_g', 'normal_b', 'use_pass_direct', 'use_pass_indirect', 'use_pass_color'))
+		)
+		for name in names
+	]
 
 
 def restore_bake_settings():
-	# Render Settings
-	render = bpy.context.scene.render
-	cycles = bpy.context.scene.cycles
-	if settings.bake_render_engine != '':
-		render.engine = settings.bake_render_engine
-
-	cycles.device = settings.bake_cycles_device
-	cycles.samples = settings.bake_cycles_samples
-
-	if settings.bversion >= 2.92:
-		render.bake.target = settings.bake_target_mode
-	if settings.bversion < 3:
-		cycles.use_progressive_refine = settings.use_progressive_refine
-	if settings.bversion >= 3:
-		cycles.use_denoising = settings.use_denoising
-
-	# Restore Objects that were hidden for baking
-	for obj in settings.bake_objects_hide_render:
-		if obj:
-			obj.hide_render = False
-			# obj.cycles_visibility.shadow = True
+	for owner, name, value in settings.bake_settings:
+		setattr(owner, name, value)
+	settings.bake_settings = []
 
 
 def get_set_name_base(obj):
@@ -260,14 +417,8 @@ def get_object_type(obj):
 
 
 def get_baked_images(sets):
-	images = []
-	for bset in sets:
-		name_texture = f'{bset.name}_'
-		for image in bpy.data.images:
-			if name_texture in image.name:
-				images.append(image)
-
-	return images
+	names = tuple(f'{bset.name}_' for bset in sets)
+	return [image for image in bpy.data.images if image.name.startswith(names)]
 
 
 
@@ -335,48 +486,67 @@ def get_bake_sets():
 	return bake_sets
 
 
-class BakeSet:
-	objects_low = []    # low poly geometry
-	objects_cage = []   # Cage low poly geometry
-	objects_high = []   # High poly geometry
-	objects_float = []  # Floating geometry
-	name = ""
+def validate_sets():
+	"""Bake sets can be locked, and then outlive their objects: forget the removed ones and recover those restored by undoing"""
+	objects = {obj.session_uid: obj for obj in bpy.context.view_layer.objects}
+	for bset in settings.sets:
+		bset.refresh(objects)
+	settings.sets = [bset for bset in settings.sets if bset.get_objects()]
+	return settings.sets
 
-	has_issues = False
+
+class BakeSet:
+	types = ('objects_low', 'objects_cage', 'objects_high', 'objects_float')
 
 	def __init__(self, name, objects_low, objects_cage, objects_high, objects_float):
-		self.objects_low = objects_low
-		self.objects_cage = objects_cage
-		self.objects_high = objects_high
-		self.objects_float = objects_float
 		self.name = name
+		self.objects_low = objects_low      # low poly geometry
+		self.objects_cage = objects_cage    # Cage low poly geometry
+		self.objects_high = objects_high    # High poly geometry
+		self.objects_float = objects_float  # Floating geometry
+		self.uids = {name: [obj.session_uid for obj in getattr(self, name)] for name in self.types}
+		self.has_issues = bool(self.get_issue())
 
+
+	def get_objects(self):
+		return [obj for name in self.types for obj in getattr(self, name)]
+
+
+	def get_sources(self):
+		"""Objects whose appearance is baked: without a high poly, the low poly is baked onto itself"""
+		return (self.objects_high or self.objects_low) + self.objects_float
+
+
+	def refresh(self, objects):
+		for name in self.types:
+			setattr(self, name, [objects[uid] for uid in self.uids[name] if uid in objects])
+		self.has_issues = bool(self.get_issue())
+
+
+	def get_issue(self):
 		# Needs low poly objects to bake onto
-		if len(objects_low) == 0:
-			self.has_issues = True
+		if len(self.objects_low) == 0:
+			return f"No low poly object as part of the '{self.name}' set"
 
 		# Check Cage Object count to low poly count
-		if len(objects_cage) > 0 and len(objects_low) != len(objects_cage):
-			self.has_issues = True
+		if len(self.objects_cage) > 0 and len(self.objects_low) != len(self.objects_cage):
+			return f"{len(self.objects_cage)}x cage objects do not match {len(self.objects_low)}x low poly objects for '{self.name}'"
 
 		# Check for UV maps
-		for obj in objects_low:
+		for obj in self.objects_low:
 			if len(obj.data.uv_layers) == 0:
-				self.has_issues = True
-				break
+				return f"No UV map available for '{obj.name}'"
+
+		return ""
 
 
 
 def assign_vertex_color(obj):
-	return utilities_color.ensure_color_layer(obj.data, 'TexTools_temp')
+	return utilities_color.ensure_color_layer(obj.data, utilities_color.temp_color_layer_name)
 
 
 
 def setup_vertex_color_selection(obj):
-	bpy.ops.object.select_all(action='DESELECT')
-	obj.select_set(True)
-	bpy.context.view_layer.objects.active = obj
-	bpy.ops.object.mode_set(mode='OBJECT')
 	layer = assign_vertex_color(obj)
 	if not layer:
 		print("This bake mode requires mesh color attributes.")
@@ -387,8 +557,6 @@ def setup_vertex_color_selection(obj):
 		if polygon.select and not polygon.hide:
 			utilities_color.set_polygon_color(layer, polygon, (1, 1, 1, 1))
 	obj.data.update()
-
-	bpy.ops.object.mode_set(mode='OBJECT')
 
 
 
@@ -412,139 +580,111 @@ def setup_vertex_color_dirty(obj):
 
 
 
-def setup_vertex_color_id_material(obj, previous_materials):
-	bpy.ops.object.select_all(action='DESELECT')
-	obj.select_set(True)
-	bpy.context.view_layer.objects.active = obj
-	bpy.ops.object.mode_set(mode='OBJECT')
+def register_materials():
+	if not any(material.session_uid in material_ids for material in bpy.data.materials):
+		material_ids.clear()  # Another file has been loaded
+	for material in bpy.data.materials:
+		if material.users:
+			material_ids.setdefault(material.session_uid, len(material_ids))
+
+
+
+def setup_vertex_color_id_material(obj, materials):
 	layer = assign_vertex_color(obj)
 	if not layer:
 		print("This bake mode requires mesh color attributes.")
 		return
 
-	for i, mtlname in enumerate(previous_materials[obj]):
-		if mtlname is not None:
-			color = utilities_color.get_color_id(allMaterials.index(bpy.data.materials[mtlname]), 256, jitter=True)
-			for polygon in obj.data.polygons:
-				if polygon.material_index == i:
-					utilities_color.set_polygon_color(layer, polygon, color)
+	colors = {
+		i: utilities_color.get_color_id(material_ids[material.session_uid], 256, jitter=True)
+		for i, material in enumerate(materials) if material
+	}
+	for polygon in obj.data.polygons:
+		if polygon.material_index in colors:
+			utilities_color.set_polygon_color(layer, polygon, colors[polygon.material_index])
 
 	obj.data.update()
-	bpy.ops.object.mode_set(mode='OBJECT')
 
 
 
 def setup_vertex_color_id_element(obj):
-	bpy.ops.object.select_all(action='DESELECT')
-	obj.select_set(True)
-	bpy.context.view_layer.objects.active = obj
-	if not assign_vertex_color(obj):
+	layer = assign_vertex_color(obj)
+	if not layer:
 		print("This bake mode requires mesh color attributes.")
 		return
-	bpy.ops.object.mode_set(mode='EDIT')
-	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
 
-	bm = bmesh.from_edit_mesh(obj.data)
-	colorLayer = bm.loops.layers.color.get('TexTools_temp')
-	if not colorLayer:
-		colorLayer = bm.loops.layers.color.new('TexTools_temp')
 	# Collect elements
-	processed = set([])
+	bm = bmesh.new()
+	bm.from_mesh(obj.data)
+	bm.faces.ensure_lookup_table()
+	processed = set()
 	groups = []
 	for face in bm.faces:
-
-		if face not in processed:
-			bpy.ops.mesh.select_all(action='DESELECT')
-			face.select = True
-			bpy.ops.mesh.select_linked(delimit={'NORMAL'})
-			linked = [face for face in bm.faces if face.select]
-
-			for link in linked:
-				processed.add(link)
-			groups.append(linked)
+		if face in processed:
+			continue
+		processed.add(face)
+		group = [face]
+		for linked in group:
+			for edge in linked.edges:
+				if edge.is_contiguous:  # The faces with flipped normals are considered as separate elements
+					for f in edge.link_faces:
+						if f not in processed:
+							processed.add(f)
+							group.append(f)
+		groups.append([f.index for f in group])
+	bm.free()
 
 	global elementsCount
 
 	# Color each group
-	for i in range(0, len(groups)):
-		color = utilities_color.get_color_id(elementsCount + i, 256, jitter=True)
-		color = utilities_color.safe_color( color )
-		for face in groups[i]:
-			for loop in face.loops:
-				loop[colorLayer] = color
+	for i, group in enumerate(groups):
+		color = utilities_color.safe_color(utilities_color.get_color_id(elementsCount + i, 256, jitter=True))
+		for face_index in group:
+			for loop_index in obj.data.polygons[face_index].loop_indices:
+				layer.data[loop_index].color_srgb = color
 
 	elementsCount += len(groups)
-
-	bmesh.update_edit_mesh(obj.data)
-	bpy.ops.object.mode_set(mode='OBJECT')
+	obj.data.update()
 
 
 def get_image_material(image):
-
 	# Clear & Create new material
 	if image.name in bpy.data.materials:
 		# Incorrect existing material, delete first and create new for cycles
-		material = bpy.data.materials[image.name]
-		bpy.data.materials.remove(material, do_unlink=True)
-		material = bpy.data.materials.new(image.name)
+		bpy.data.materials.remove(bpy.data.materials[image.name], do_unlink=True)
+	material = bpy.data.materials.new(image.name)
+	material.use_nodes = True
+	nodes, links = material.node_tree.nodes, material.node_tree.links
+
+	# Image Node
+	node_image = nodes.new("ShaderNodeTexImage")
+	node_image.name = "image"
+	node_image.select = True
+	node_image.image = image
+	nodes.active = node_image
+
+	#Base Diffuse BSDF
+	bsdf_node = get_bsdfs(material.node_tree)[0][1]
+
+	if "_normal_" in image.name:
+		# Add Normal Map Nodes
+		node_normal_map = nodes.new("ShaderNodeNormalMap")
+		node_normal_map.name = "normal_map"
+
+		# Tangent or World space
+		if image.name.endswith("normal_tangent"):
+			node_normal_map.space = 'TANGENT'
+		elif image.name.endswith("normal_object"):
+			node_normal_map.space = 'WORLD'
+
+		links.new(node_image.outputs["Color"], node_normal_map.inputs["Color"])
+		links.new(node_normal_map.outputs["Normal"], bsdf_node.inputs["Normal"])
+
+		node_normal_map.location = bsdf_node.location - Vector((200, 0))
+		node_image.location = node_normal_map.location - Vector((200, 0))
+
 	else:
-		material = bpy.data.materials.new(image.name)
+		# Other images display as Color
+		links.new(node_image.outputs["Color"], bsdf_node.inputs["Base Color"])
 
-	# Cycles Material
-	if bpy.context.scene.render.engine in ('CYCLES', 'BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
-		material.use_nodes = True
-
-		# Image Node
-		if "image" in material.node_tree.nodes:
-			node_image = material.node_tree.nodes["image"]
-		else:
-			node_image = material.node_tree.nodes.new("ShaderNodeTexImage")
-			node_image.name = "image"
-		node_image.select = True
-		node_image.image = image
-		material.node_tree.nodes.active = node_image
-
-		#Base Diffuse BSDF
-		bsdf_node = None
-		for n in material.node_tree.nodes:
-			if n.bl_idname == "ShaderNodeBsdfPrincipled":
-				bsdf_node = n
-
-		if "_normal_" in image.name:
-			# Add Normal Map Nodes
-			if "normal_map" in material.node_tree.nodes:
-				node_normal_map = material.node_tree.nodes["normal_map"]
-			else:
-				node_normal_map = material.node_tree.nodes.new("ShaderNodeNormalMap")
-				node_normal_map.name = "normal_map"
-
-			# Tangent or World space
-			if image.name.endswith("normal_tangent"):
-				node_normal_map.space = 'TANGENT'
-			elif image.name.endswith("normal_object"):
-				node_normal_map.space = 'WORLD'
-
-			# image to normal_map link
-			normal_map_color = node_socket(node_normal_map.inputs, "Color", 1)
-			if normal_map_color:
-				material.node_tree.links.new(node_image.outputs[0], normal_map_color)
-
-			# normal_map to diffuse_bsdf link
-			normal_output = node_socket(node_normal_map.outputs, "Normal", 0)
-			bsdf_normal = node_socket(bsdf_node.inputs, "Normal", 19 if settings.bversion < 2.91 else 20)
-			if normal_output and bsdf_normal:
-				material.node_tree.links.new(normal_output, bsdf_normal)
-
-			node_normal_map.location = bsdf_node.location - Vector((200, 0))
-			node_image.location = node_normal_map.location - Vector((200, 0))
-
-		else:
-			# Other images display as Color
-			# dump(node_image.color_mapping.bl_rna.property_tags)
-			
-			# image node to diffuse node link
-			bsdf_color = node_socket(bsdf_node.inputs, "Base Color", 0)
-			if bsdf_color:
-				material.node_tree.links.new(node_image.outputs[0], bsdf_color)
-
-		return material
+	return material

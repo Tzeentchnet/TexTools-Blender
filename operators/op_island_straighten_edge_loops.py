@@ -20,7 +20,7 @@ class op(bpy.types.Operator):
 	
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -49,17 +49,20 @@ def main(self, context):
 
 	selected_faces_loops = utilities_uv.selection_store(bm, uv_layers, return_selected_faces_loops=True)
 
+	is_face_selected = utilities_uv.face_selection_test()
 	for face in selected_faces_loops.keys():
-		if len(selected_faces_loops[face]) == len(face.loops):
+		if is_face_selected(face):
 			self.report({'ERROR_INVALID_INPUT'}, "No face should be selected." )
 			return
+
+	selected_edges_loops = {loop for loops in selected_faces_loops.values() for loop in loops if loop.uv_select_edge}
 
 	islands = utilities_uv.getSelectionIslands(bm, uv_layers, extend_selection_to_islands=True, selected_faces=set(selected_faces_loops.keys()))
 
 	for island in islands:
 		selected_loops_island = {loop for face in island.intersection(selected_faces_loops.keys()) for loop in selected_faces_loops[face]}
 
-		openSegment = get_loops_segments(self, bm, uv_layers, selected_loops_island)
+		openSegment = get_loops_segments(self, bm, uv_layers, selected_loops_island, selected_edges_loops)
 		if not openSegment:
 			continue
 
@@ -74,8 +77,7 @@ def straighten(self, bm, uv_layers, island, segment_loops):
 	bpy.ops.mesh.select_all(action='DESELECT')
 	for face in island:
 		face.select_set(True)
-		for loop in face.loops:
-			utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
+	utilities_uv.set_selected_faces(island)
 	
 	# Make edges of the island bounds seams temporarily for a more predictable result
 	bpy.ops.uv.seams_from_islands(mark_seams=True, mark_sharp=False)
@@ -125,7 +127,7 @@ def straighten(self, bm, uv_layers, island, segment_loops):
 
 
 
-def get_loops_segments(self, bm, uv_layers, island_loops_dirty):
+def get_loops_segments(self, bm, uv_layers, island_loops_dirty, selected_edges_loops):
 	island_loops = set()
 	island_loops_nexts = set()
 	processed_edges = set()
@@ -134,7 +136,7 @@ def get_loops_segments(self, bm, uv_layers, island_loops_dirty):
 	boundary_splitted_edges = {loop.edge for loop in island_loops_dirty if (not loop.edge.is_boundary) and loop[uv_layers].uv.to_tuple(precision) != loop.link_loop_radial_next.link_loop_next[uv_layers].uv.to_tuple(precision)}
 
 	for loop in island_loops_dirty:
-		if loop.link_loop_next in island_loops_dirty and (loop.edge in boundary_splitted_edges or loop.edge not in processed_edges):
+		if loop in selected_edges_loops and (loop.edge in boundary_splitted_edges or loop.edge not in processed_edges):
 			island_loops.add(loop)
 			island_loops_nexts.add(loop.link_loop_next)
 			processed_edges.add(loop.edge)
@@ -209,7 +211,7 @@ def get_loops_segments(self, bm, uv_layers, island_loops_dirty):
 							if anyLoop[uv_layers].uv.to_tuple(precision) == loop.link_loop_next[uv_layers].uv.to_tuple(precision):
 								island_nodal_loops.remove(anyLoop)
 						return foundLoop, False
-				get_prev(set(island_nodal_loops).intersection(loop.link_loop_prev.vert.link_loops))
+				return get_prev(set(island_nodal_loops).intersection(loop.link_loop_prev.vert.link_loops))
 
 
 			found_next = set(island_nodal_loops).intersection(loop.link_loop_next.vert.link_loops)

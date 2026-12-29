@@ -12,66 +12,45 @@ precision = 5
 multi_object_loop_stop = False
 
 
-def _get_select_layer(bm, create_if_missing=False):
-	layer = bm.loops.layers.bool.get('select')
-	if layer is None and create_if_missing:
-		layer = bm.loops.layers.bool.new('select')
-	return layer
+# With UV Sync Selection disabled, the UV selection lives in three flags that have to agree with each other:
+# BMLoop.uv_select_vert, BMLoop.uv_select_edge and BMFace.uv_select.
+# Use BMFace.uv_select_set() and BMLoop.uv_select_edge_set() to select, as they also set the flags of the parts.
 
 
-def get_loop_selection(loop, uv_layers, bm=None):
-	if settings.bversion >= 5.0:
-		if bm is None:
-			try:
-				bm = loop.face.bm
-			except AttributeError:
-				pass
-
-		if bm:
-			layer = _get_select_layer(bm)
-			if layer:
-				return loop[layer]
-		return False
-	return loop[uv_layers].select
+def face_selection_test():
+	"""Returns a function that tells if a UV face is entirely selected, with UV Sync Selection disabled"""
+	mode = bpy.context.scene.tool_settings.uv_select_mode
+	if mode == 'VERTEX':
+		return lambda face: face.uv_select or all(l.uv_select_vert for l in face.loops)
+	if mode == 'EDGE':
+		return lambda face: face.uv_select or all(l.uv_select_edge for l in face.loops)
+	# All the UV vertices of an unselected face may be selected here, as it shares them with its selected neighbours
+	return lambda face: face.uv_select
 
 
-def set_loop_selection(loop, uv_layers, value, bm=None):
-	if settings.bversion >= 5.0:
-		if bm is None:
-			try:
-				bm = loop.face.bm
-			except AttributeError:
-				pass
-
-		if bm:
-			layer = _get_select_layer(bm, create_if_missing=True)
-			loop[layer] = value
-	else:
-		loop[uv_layers].select = value
+def set_selected_faces(faces):
+	"""Select the UVs of the faces, but not the ones of the neighbours that are in the same place"""
+	for face in faces:
+		face.uv_select_set(True)
 
 
-def get_loop_edge_selection(loop, uv_layers, bm=None):
-	if settings.bversion >= 5.0:
-		if bm is None:
-			try:
-				bm = loop.face.bm
-			except AttributeError:
-				pass
-		return get_loop_selection(loop, uv_layers, bm=bm) and get_loop_selection(loop.link_loop_next, uv_layers, bm=bm)
-	return loop[uv_layers].select_edge
+def select_uv_faces(bm, faces):
+	"""Select the UVs of the faces as if they had been picked in the UV Editor, thus respecting its Sticky Selection Mode"""
+	sync_valid = bm.uv_select_sync_valid
+	bm.uv_select_sync_valid = True	# Requirement of uv_select_foreach_set(), even if UV Sync Selection is disabled
+	bm.uv_select_foreach_set(True, faces=faces, sticky_select_mode=bpy.context.scene.tool_settings.uv_sticky_select_mode)
+	bm.uv_select_sync_valid = sync_valid
 
 
-def set_loop_edge_selection(loop, uv_layers, value, bm=None):
-	if settings.bversion >= 5.0:
-		if bm is None:
-			try:
-				bm = loop.face.bm
-			except AttributeError:
-				pass
-		set_loop_selection(loop, uv_layers, value, bm=bm)
-		set_loop_selection(loop.link_loop_next, uv_layers, value, bm=bm)
-	else:
-		loop[uv_layers].select_edge = value
+def get_cursor_location(space):
+	"""Returns the 2D Cursor location in UV units, also when the editor is set to display Pixel Coordinates"""
+	location = Vector(space.cursor_location)
+	if not space.uv_editor.show_pixel_coords:
+		return location
+	size = tuple(space.image.size) if space.image else (0, 0)
+	if 0 in size:
+		size = (256, 256)	# Blender's fallback when there's no image
+	return Vector((location.x / size[0], location.y / size[1]))
 
 
 def multi_object_loop(func, *args, need_results=False, **kwargs):
@@ -137,10 +116,9 @@ def multi_object_loop(func, *args, need_results=False, **kwargs):
 			return results
 
 
-def selection_store(bm=None, uv_layers=None, return_selected_UV_faces=False, return_selected_faces_edges=False, return_selected_faces_loops=False):
+def selection_store(bm=None, uv_layers=None, return_selected_UV_faces=False, return_selected_faces_loops=False):
 	if bm is None:
 		bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
-		uv_layers = bm.loops.layers.uv.verify()
 
 	settings.use_uv_sync = bpy.context.scene.tool_settings.use_uv_select_sync
 	settings.selection_uv_mode = bpy.context.scene.tool_settings.uv_select_mode
@@ -154,6 +132,9 @@ def selection_store(bm=None, uv_layers=None, return_selected_UV_faces=False, ret
 	settings.selection_vert_indexies.clear()
 	settings.selection_edge_indexies.clear()
 	settings.selection_face_indexies.clear()
+	settings.selection_uv_verts.clear()
+	settings.selection_uv_edges.clear()
+	settings.selection_uv_faces.clear()
 	settings.seam_edges.clear()
 
 	settings.selection_mode = tuple(bpy.context.scene.tool_settings.mesh_select_mode)
@@ -167,44 +148,35 @@ def selection_store(bm=None, uv_layers=None, return_selected_UV_faces=False, ret
 			if edge.select:
 				settings.selection_edge_indexies.add(edge.index)
 
-	# Face selections (Loops)
-	settings.selection_uv_loops.clear()
-	if return_selected_UV_faces:
-		selected_faces = set()
-	elif return_selected_faces_edges or return_selected_faces_loops:
-		selected_faces_loops = {}
-	if settings.bversion >= 5.0:
-		_get_select_layer(bm, create_if_missing=True)
+	is_face_selected = face_selection_test()
+	selected_faces = set()
+	selected_faces_loops = {}
 
 	for face in bm.faces:
 		if face.select:
 			settings.selection_face_indexies.add(face.index)
-		n_selected_loops = 0
-		if return_selected_faces_edges or return_selected_faces_loops:
-			face_selected_loops = []
-		
-		for loop in face.loops:
+		if face.uv_select:
+			settings.selection_uv_faces.add(face.index)
+
+		face_selected_loops = []
+		for i, loop in enumerate(face.loops):
 			if loop.edge.seam:
 				settings.seam_edges.add(loop.edge)
-			is_selected = get_loop_selection(loop, uv_layers, bm=bm)
-			if not is_selected and face.select:
-				is_selected = True
-			if is_selected:
-				n_selected_loops += 1
-				settings.selection_uv_loops.add((face.index, loop.vert.index))
-				if return_selected_faces_edges or return_selected_faces_loops:
-					face_selected_loops.append(loop)
-		
-		if return_selected_UV_faces and n_selected_loops == len(face.loops) and face.select:
-			selected_faces.add(face)
-		elif return_selected_faces_edges and face.select and (n_selected_loops == 2 or (settings.bversion >= 5.0 and n_selected_loops >= 1)):
-			selected_faces_loops.update({face: face_selected_loops})
-		elif return_selected_faces_loops and n_selected_loops > 0 and face.select:
-			selected_faces_loops.update({face: face_selected_loops})
+			if loop.uv_select_edge:
+				settings.selection_uv_edges.add((face.index, i))
+			if loop.uv_select_vert:
+				settings.selection_uv_verts.add((face.index, i))
+				face_selected_loops.append(loop)
+
+		if face.select:
+			if is_face_selected(face):
+				selected_faces.add(face)
+			if face_selected_loops:
+				selected_faces_loops[face] = face_selected_loops
 
 	if return_selected_UV_faces:
 		return selected_faces
-	elif return_selected_faces_edges or return_selected_faces_loops:
+	elif return_selected_faces_loops:
 		return selected_faces_loops
 
 
@@ -214,7 +186,6 @@ def selection_restore(bm=None, uv_layers=None, restore_seams=False):
 		bpy.ops.object.mode_set(mode='EDIT')
 	if bm is None:
 		bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
-		uv_layers = bm.loops.layers.uv.verify()
 
 	bpy.context.scene.tool_settings.use_uv_select_sync = settings.use_uv_sync
 	bpy.context.scene.tool_settings.uv_select_mode = settings.selection_uv_mode
@@ -222,11 +193,7 @@ def selection_restore(bm=None, uv_layers=None, restore_seams=False):
 	contextViewUV = utilities_ui.GetContextViewUV()
 	if contextViewUV:
 		contextViewUV['area'].spaces[0].pivot_point = settings.selection_uv_pivot
-		if settings.bversion >= 3.2:
-			with bpy.context.temp_override(**contextViewUV):
-				bpy.ops.uv.cursor_set(location=settings.selection_uv_pivot_pos)
-		else:
-			bpy.ops.uv.cursor_set(contextViewUV, location=settings.selection_uv_pivot_pos)
+		contextViewUV['area'].spaces[0].cursor_location = settings.selection_uv_pivot_pos
 
 	# Restore seams
 	if restore_seams:
@@ -254,32 +221,13 @@ def selection_restore(bm=None, uv_layers=None, restore_seams=False):
 	for index in settings.selection_face_indexies:
 		if index < len(bm.faces):
 			bm.faces[index].select = True
-	if settings.bversion >= 5.0:
-		_get_select_layer(bm, create_if_missing=True)
 
-	# UV Face-UV Selections (Loops)
-	if contextViewUV:
-		if settings.bversion >= 3.2:
-			with bpy.context.temp_override(**contextViewUV):
-				bpy.ops.uv.select_all(action='DESELECT')
-		else:
-			bpy.ops.uv.select_all(contextViewUV, action='DESELECT')
-	else:
-		for face in bm.faces:
-			for loop in face.loops:
-				set_loop_selection(loop, uv_layers, False, bm=bm)
-	for uv_set in settings.selection_uv_loops:
-		if uv_set[0] < len(bm.faces):
-			for loop in bm.faces[uv_set[0]].loops:
-				if loop.vert.index == uv_set[1]:
-					set_loop_selection(loop, uv_layers, True, bm=bm)
-					break
-
-	# Workaround for selection not flushing properly from loops in EDGE or FACE UV Selection Mode,
-	# apparently since UV edge selection support was added to the UV space
-	if settings.selection_uv_mode != "VERTEX":
-		bpy.ops.uv.select_mode(type='VERTEX')
-	bpy.context.scene.tool_settings.uv_select_mode = settings.selection_uv_mode
+	# UV selection
+	for face in bm.faces:
+		face.uv_select = face.index in settings.selection_uv_faces
+		for i, loop in enumerate(face.loops):
+			loop.uv_select_vert = (face.index, i) in settings.selection_uv_verts
+			loop.uv_select_edge = (face.index, i) in settings.selection_uv_edges
 
 	bpy.context.view_layer.update()
 	bpy.ops.object.mode_set(mode=mode)
@@ -309,8 +257,8 @@ def get_UDIM_tile_coords(obj):
 					continue
 				break
 	else:
-		image = bpy.context.space_data.image
-		if image:
+		image = getattr(bpy.context.space_data, 'image', None)	# There's none when launched from the 3D View
+		if image and image.tiles.active:
 			udim_tile = image.tiles.active.number
 
 	if udim_tile != 1001:
@@ -372,65 +320,20 @@ def scale_island(island, uv_layer, scale, pivot):
 			loop[uv_layer].uv = (loop[uv_layer].uv - pivot) * scale + pivot
 
 
-def set_selected_faces(faces, bm, uv_layers):
-	for face in faces:
-		for loop in face.loops:
-			set_loop_selection(loop, uv_layers, True, bm=bm)
-
-
-def get_selected_uvs(bm, uv_layers):
-	"""Returns selected mesh vertices of selected UV's"""
-	uvs = set()
-	for face in bm.faces:
-		if face.select:
-			for loop in face.loops:
-				if get_loop_selection(loop, uv_layers, bm=bm):
-					uvs.add(loop[uv_layers])
-	return uvs
-
-
-def get_selected_uv_verts(bm, uv_layers, selected=None):
-	"""Returns selected mesh vertices of selected UV's"""
-	verts = set()
-	if selected is None:
-		for face in bm.faces:
-			if face.select:
-				for loop in face.loops:
-					if get_loop_selection(loop, uv_layers, bm=bm):
-						verts.add(loop.vert)
-	else:
-		for loop in selected:
-			verts.add(loop.vert)
-	return verts
-
-
-def get_selected_uv_edges(bm, uv_layers, selected=None):
-	"""Returns selected mesh edges of selected UV's"""
-	verts = get_selected_uv_verts(bm, uv_layers, selected)
-	edges = set()
-	for edge in bm.edges:
-		if edge.verts[0] in verts and edge.verts[1] in verts:
-			edges.add(edge)
-	return edges
-
-
 def get_selected_uv_faces(bm, uv_layers, rtype: 'list | set | iter' = list):
 	"""Returns selected mesh faces of selected UV's"""
-	sync = bpy.context.scene.tool_settings.use_uv_select_sync
-	if rtype is list:
-		if sync:
-			return [f for f in bm.faces if f.select]
-		return [f for f in bm.faces if all(get_loop_selection(l, uv_layers, bm=bm) for l in f.loops) and f.select]
-	if rtype is set:
-		if sync:
-			return {f for f in bm.faces if f.select}
-		return {f for f in bm.faces if all(get_loop_selection(l, uv_layers, bm=bm) for l in f.loops) and f.select}
+	if bpy.context.scene.tool_settings.use_uv_select_sync:
+		faces = (f for f in bm.faces if f.select)
+	else:
+		is_face_selected = face_selection_test()
+		faces = (f for f in bm.faces if f.select and is_face_selected(f))
 	if rtype is iter:
-		if sync:
-			return (f for f in bm.faces if f.select)
-		return (f for f in bm.faces if all(get_loop_selection(l, uv_layers, bm=bm) for l in f.loops) and f.select)
+		return faces
+	if rtype in (list, set):
+		return rtype(faces)
 
 	raise NotImplementedError(f'{rtype} is an invalid keyword argument for get_selected_uv_faces(), expect: list, set, iter')
+
 
 def get_vert_to_uv(bm, uv_layers):
 	vert_to_uv = {}
@@ -473,45 +376,34 @@ def get_center(group, bm, uv_layers, are_loops=False):
 	return total / n
 
 
-def get_selected_islands(bm, uv_layers, selected=True, extend_selection_to_islands=False):
-	sync = bpy.context.scene.tool_settings.use_uv_select_sync
+def is_uv_connected(uv_a, uv_b):
+	# Same limit as Blender's (STD_UV_CONNECT_LIMIT)
+	return uv_a == uv_b or (abs(uv_a.x - uv_b.x) < 0.0001 and abs(uv_a.y - uv_b.y) < 0.0001)
+
+
+def get_islands(bm, uv_layers, faces):
+	"""Returns the groups of faces, among the given ones, that are joined by UV edges"""
+	for face in bm.faces:
+		face.tag = False
+	faces = list(faces)
+	for face in faces:
+		face.tag = True
 
 	islands = []
-	island = set()
-	faces = bm.faces
-	if selected:
-		if sync:
-			for face in faces:
-				face.tag = face.select
-		else:
-			for face in faces:
-				if face.select:
-					face.tag = all(get_loop_selection(l, uv_layers, bm=bm) for l in face.loops)
-					continue
-				face.tag = False
-	else:
-		if sync:
-			for face in faces:
-				face.tag = not face.hide
-		else:
-			for face in faces:
-				face.tag = not face.hide and face.select
-
 	for face in faces:
 		if not face.tag:
 			continue
 
 		# Tag first element in island (don`t add again)
 		face.tag = False
+		island = {face}
 
 		# Container collector of island elements
 		parts_of_island = [face]
 
-		# Container for get elements from loop from parts_of_island
-		temp = []
-
 		# Blank list == all faces of the island taken
 		while parts_of_island:
+			temp = []
 			for f in parts_of_island:
 				# Running through all the neighboring faces
 				for l in f.loops:
@@ -524,47 +416,47 @@ def get_selected_islands(bm, uv_layers, selected=True, extend_selection_to_islan
 							continue
 						# If the coordinates of the vertices of adjacent faces on the uv match,
 						# then this is part of the island, and we append face to the list
-						if ll[uv_layers].uv != l[uv_layers].uv:
+						if not is_uv_connected(ll[uv_layers].uv, l[uv_layers].uv):
 							continue
-						if (l.link_loop_next[uv_layers].uv == ll.link_loop_prev[uv_layers].uv) or \
-							(ll.link_loop_next[uv_layers].uv == l.link_loop_prev[uv_layers].uv):  # Skip non-manifold
+						if is_uv_connected(l.link_loop_next[uv_layers].uv, ll.link_loop_prev[uv_layers].uv) or \
+							is_uv_connected(ll.link_loop_next[uv_layers].uv, l.link_loop_prev[uv_layers].uv):  # Skip non-manifold
 							temp.append(ll.face)
 							ll.face.tag = False
 
-			island.update(parts_of_island)
+			island.update(temp)
 			parts_of_island = temp
-			temp = []
-
-		# Skip the islands that don't have a single selected face.
-		if selected is False and extend_selection_to_islands is True:
-			if sync:
-				for face in island:
-					if face.select:
-						break
-				else:
-					island = set()
-					continue
-			else:
-				for face in island:
-					if all(get_loop_selection(l, uv_layers, bm=bm) for l in face.loops):
-						break
-				else:
-					island = set()
-					continue
 
 		islands.append(island)
-		island = set()
 	return islands
+
+
+def get_selected_islands(bm, uv_layers, selected=True, extend_selection_to_islands=False):
+	sync = bpy.context.scene.tool_settings.use_uv_select_sync
+
+	if selected:
+		return get_islands(bm, uv_layers, get_selected_uv_faces(bm, uv_layers))
+
+	islands = get_islands(bm, uv_layers, (f for f in bm.faces if not f.hide and (sync or f.select)))
+	if extend_selection_to_islands:
+		# Skip the islands that don't have a single selected face.
+		selected_faces = get_selected_uv_faces(bm, uv_layers, rtype=set)
+		islands = [island for island in islands if not selected_faces.isdisjoint(island)]
+	return islands
+
+
+def getLinkedFaces(bm):
+	"""Extend the UV selection to entire islands and return their faces"""
+	bpy.ops.uv.select_linked()
+	return {f for f in bm.faces if f.select and f.loops[0].uv_select_vert}
 
 
 def getFacesIslands(bm, uv_layers, faces, islands, disordered_island_faces):
 	for face in faces:
 		if face in disordered_island_faces:
 			bpy.ops.uv.select_all(action='DESELECT')
-			set_loop_selection(face.loops[0], uv_layers, True, bm=bm)
-			bpy.ops.uv.select_linked()
+			face.loops[0].uv_select_vert_set(True)
 
-			islandFaces = {f for f in disordered_island_faces if get_loop_selection(f.loops[0], uv_layers, bm=bm)}
+			islandFaces = getLinkedFaces(bm).intersection(disordered_island_faces)
 			disordered_island_faces.difference_update(islandFaces)
 
 			islands.append(islandFaces)
@@ -572,32 +464,15 @@ def getFacesIslands(bm, uv_layers, faces, islands, disordered_island_faces):
 				break
 
 
-def getAllIslands(bm, uv_layers):
-	faces = {f for f in bm.faces if f.select}
-	if not faces:
-		return []
-
-	islands = []
-	faces_unparsed = faces.copy()
-
-	getFacesIslands(bm, uv_layers, faces, islands, faces_unparsed)
-
-	return islands
-
-
-def getSelectionIslands(bm, uv_layers, extend_selection_to_islands=False, selected_faces=None, need_faces_selected=True, restore_selected=True):
+def getSelectionIslands(bm, uv_layers, extend_selection_to_islands=False, selected_faces=None):
 	if selected_faces is None:
-		if need_faces_selected:
-			selected_faces = get_selected_uv_faces(bm, uv_layers, rtype=set)
-		else:
-			selected_faces = {f for f in bm.faces if any([get_loop_selection(l, uv_layers, bm=bm) for l in f.loops]) and f.select}
+		selected_faces = get_selected_uv_faces(bm, uv_layers, rtype=set)
 	if not selected_faces:
 		return []
 
 	# Select islands
 	if extend_selection_to_islands:
-		bpy.ops.uv.select_linked()
-		disordered_island_faces = {f for f in bm.faces if get_loop_selection(f.loops[0], uv_layers, bm=bm) and f.select}
+		disordered_island_faces = getLinkedFaces(bm)
 	else:
 		disordered_island_faces = selected_faces.copy()
 
@@ -607,71 +482,30 @@ def getSelectionIslands(bm, uv_layers, extend_selection_to_islands=False, select
 	getFacesIslands(bm, uv_layers, selected_faces, islands, disordered_island_faces)
 
 	# Restore selection
-	if restore_selected:
-		bpy.ops.uv.select_all(action='DESELECT')
-		set_selected_faces(selected_faces, bm, uv_layers)
+	bpy.ops.uv.select_all(action='DESELECT')
+	set_selected_faces(selected_faces)
 	
 	return islands
 
 
-def getSelectedUnselectedIslands(bm, uv_layers, selected_faces=None, target_faces=None, restore_selected=False):
-	if selected_faces is None:
-		return [], []
-
+def getSelectedUnselectedIslands(bm, uv_layers, selected_faces, target_faces):
 	# Collect selected UV islands
 	selected_islands = []
-	bpy.ops.uv.select_linked()
-	disordered_islands_selected = {f for f in bm.faces if get_loop_selection(f.loops[0], uv_layers, bm=bm) and f.select}
+	disordered_islands_selected = getLinkedFaces(bm)
+	target_faces.difference_update(disordered_islands_selected)
 
 	getFacesIslands(bm, uv_layers, selected_faces, selected_islands, disordered_islands_selected)
 
 	# Collect target UV islands
-	if target_faces is None:
-		return selected_islands, []
-
 	target_islands = []
-	target_faces.difference_update(disordered_islands_selected)
 	bpy.ops.uv.select_all(action='DESELECT')
 	for f in target_faces:
-		set_loop_selection(f.loops[0], uv_layers, True, bm=bm)
-	bpy.ops.uv.select_linked()
-	disordered_islands_targets = {f for f in bm.faces if get_loop_selection(f.loops[0], uv_layers, bm=bm) and f.select}
+		f.loops[0].uv_select_vert_set(True)
+	disordered_islands_targets = getLinkedFaces(bm)
 
 	getFacesIslands(bm, uv_layers, target_faces, target_islands, disordered_islands_targets)
 
-	if restore_selected:
-		bpy.ops.uv.select_all(action='DESELECT')
-		set_selected_faces(selected_faces, bm, uv_layers)
-
 	return selected_islands, target_islands
-
-
-def getSelectionFacesIslands(bm, uv_layers, selected_faces_loops):
-	# Select islands
-	bpy.ops.uv.select_linked()
-	disordered_island_faces = {f for f in bm.faces if get_loop_selection(f.loops[0], uv_layers, bm=bm) and f.select}
-
-	# Collect UV islands
-	selected_faces_islands = {}
-	to_remove = set()
-
-	for face in selected_faces_loops.keys():
-		if face not in disordered_island_faces:
-			to_remove.add(face)
-		else:
-			bpy.ops.uv.select_all(action='DESELECT')
-			set_loop_selection(face.loops[0], uv_layers, True, bm=bm)
-			bpy.ops.uv.select_linked()
-
-			face_island = {f for f in disordered_island_faces if get_loop_selection(f.loops[0], uv_layers, bm=bm)}
-			disordered_island_faces.difference_update(face_island)
-
-			selected_faces_islands.update({face: face_island})
-
-	for face in to_remove:
-		selected_faces_loops.pop(face)
-
-	return selected_faces_islands, selected_faces_loops
 
 
 def find_min_rotate_angle(angle):

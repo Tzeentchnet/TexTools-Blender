@@ -1,23 +1,18 @@
 import bpy
 
 from ..utilities import utilities_color
-from ..utilities import utilities_bake
 
-
-gamma = 2.2
 
 
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_convert_to_vertex_colors"
-	bl_label = "Pack Texture"
-	bl_description = "Pack ID Colors into single texture and UVs"
+	bl_label = "Vertex Colors"
+	bl_description = "Convert ID Colors into Vertex Colors"
 	bl_options = {'REGISTER', 'UNDO'}
 	
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
-			return False
 		if not bpy.context.active_object:
 			return False
 		if bpy.context.active_object not in bpy.context.selected_objects:
@@ -38,7 +33,7 @@ class op(bpy.types.Operator):
 def convert_vertex_colors(self, context):
 	obj = bpy.context.active_object
 	bpy.ops.object.mode_set(mode='OBJECT')
-	layer = utilities_bake.assign_vertex_color(obj)
+	layer = utilities_color.ensure_color_layer(obj.data, utilities_color.color_id_layer_name)
 	if not layer:
 		self.report({'ERROR_INVALID_INPUT'}, "Object does not support color attributes")
 		return {'CANCELLED'}
@@ -46,11 +41,7 @@ def convert_vertex_colors(self, context):
 	for i in range(len(obj.material_slots)):
 		slot = obj.material_slots[i]
 		if slot.material:
-			color = utilities_color.get_color(i).copy()
-			# Fix Gamma
-			color[0] = pow(color[0],1/gamma)
-			color[1] = pow(color[1],1/gamma)
-			color[2] = pow(color[2],1/gamma)
+			color = utilities_color.get_vertex_color(i)
 
 			for polygon in obj.data.polygons:
 				if polygon.material_index == i:

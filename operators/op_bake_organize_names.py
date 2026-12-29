@@ -14,7 +14,7 @@ class op(bpy.types.Operator):
 	@classmethod
 	def poll(cls, context):
 		# Require 2 or more objects to sort
-		if len(bpy.context.selected_objects) <= 1:
+		if len([obj for obj in bpy.context.selected_objects if obj.type == 'MESH']) <= 1:
 			return False
 		return True
 
@@ -49,6 +49,7 @@ def sort_objects(self):
 
 	if 0 in (len(objects_low), len(objects_high)):
 		self.report({'ERROR_INVALID_INPUT'}, f"There are no {'low' if len(objects_low) == 0 else 'high'} poly objects selected")
+		return
 
 	print(f"Low {len(objects_low)}x, High {len(objects_high)}x")
 
@@ -60,8 +61,8 @@ def sort_objects(self):
 		matches = {}
 		for obj_B in objects_left_high:
 			score = get_score(obj_A, obj_B)
-			p = score / avg_side
-			if 0 < p <= 0.65:
+			p = score / avg_side if avg_side else score
+			if 0 <= p <= 0.65:
 				matches[obj_B] = p
 			else:
 				print(f"Not matched: {p} ")

@@ -6,14 +6,12 @@ from ..utilities import utilities_color
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_from_materials"
-	bl_label = "Color Elements"
+	bl_label = "Color Materials"
 	bl_description = "Assign a color ID to each mesh material slot"
 	bl_options = {'REGISTER', 'UNDO'}
 	
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
-			return False
 		if not bpy.context.active_object:
 			return False
 		if bpy.context.active_object not in bpy.context.selected_objects:

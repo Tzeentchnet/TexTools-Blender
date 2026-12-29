@@ -14,7 +14,7 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -38,7 +38,7 @@ def main(self, context):
 	uv_layers = bm.loops.layers.uv.verify()
 
 	op_select_islands_outline.select_outline(self, context)
-	selection = {loop for face in bm.faces if face.select for loop in face.loops if utilities_uv.get_loop_edge_selection(loop, uv_layers)}
+	selection = {loop for face in bm.faces if face.select for loop in face.loops if loop.uv_select_edge}
 
 	if not selection:
 		return
@@ -64,7 +64,7 @@ def main(self, context):
 		if remaining_islands:
 			bpy.ops.uv.select_all(action='DESELECT')
 			loop1 = next(iter(island)).loops[0]
-			utilities_uv.set_loop_selection(loop1, uv_layers, True, bm=bm)
+			loop1.uv_select_vert_set(True)
 			bpy.ops.uv.select_linked()
 
 			# Selection original coordinates
@@ -72,7 +72,7 @@ def main(self, context):
 			coords_before = loop1[uv_layers].uv.copy(), loop2[uv_layers].uv.copy()
 			# Stitch
 			op_select_islands_outline.select_outline(self, context)
-			selectionBorder = {loop for face in island for loop in face.loops if utilities_uv.get_loop_edge_selection(loop, uv_layers)}
+			selectionBorder = {loop for face in island for loop in face.loops if loop.uv_select_edge}
 			selectionBorder.intersection_update(extended_selection)
 
 			loopsByTarget = [[] for _ in range(len(remaining_islands))]
@@ -87,15 +87,14 @@ def main(self, context):
 			for grouped_loops in loopsByTarget:
 				bpy.ops.uv.select_all(action='DESELECT')
 				for base_loop in grouped_loops:
-					utilities_uv.set_loop_selection(base_loop, uv_layers, True, bm=bm)
-					utilities_uv.set_loop_edge_selection(base_loop, uv_layers, True)
+					base_loop.uv_select_edge_set(True)
 
 				bpy.ops.uv.stitch(use_limit=False, snap_islands=True, midpoint_snap=False, clear_seams=True, mode='EDGE')
 
 			# Relocate selection
 			coords_after = loop1[uv_layers].uv, loop2[uv_layers].uv
 			if coords_before != coords_after:
-				utilities_uv.set_loop_selection(loop1, uv_layers, True, bm=bm)
+				loop1.uv_select_vert_set(True)
 				bpy.ops.uv.select_linked()
 				new_island = utilities_uv.get_selected_uv_faces(bm, uv_layers)
 

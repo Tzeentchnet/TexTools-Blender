@@ -17,7 +17,7 @@ class op(bpy.types.Operator):
 	
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -55,20 +55,16 @@ class op(bpy.types.Operator):
 
 
 def get_texel_density(self, context, edit_mode, getmode):
-	is_sync = bpy.context.scene.tool_settings.use_uv_select_sync
 	obj = bpy.context.active_object
 	if obj.type != 'MESH' or not obj.data.uv_layers:
-		return
+		return [0, 0]
 
 	bpy.ops.object.mode_set(mode='EDIT')
 	bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
 	uv_layers = bm.loops.layers.uv.verify()
 
 	if edit_mode:
-		if is_sync:
-			object_faces = [face for face in bm.faces if face.select]
-		else:
-			object_faces = utilities_uv.get_selected_uv_faces(bm, uv_layers)
+		object_faces = utilities_uv.get_selected_uv_faces(bm, uv_layers)
 	else:
 		object_faces = bm.faces
 
@@ -80,7 +76,7 @@ def get_texel_density(self, context, edit_mode, getmode):
 		# Collect image/texture
 		image = utilities_texel.get_object_texture_image(obj)
 		if not image:
-			self.report({'INFO'}, "No Texture found, assign Checker map or texture first" )
+			self.report({'INFO'}, "No texture found in the materials, assign one or choose a size instead of Image" )
 			return [0, 0]
 		if image.source =='TILED':
 			udim_tile, column, row = utilities_uv.get_UDIM_tile_coords(obj)

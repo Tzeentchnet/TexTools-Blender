@@ -55,8 +55,7 @@ def smooth_uv_islands(self, context):
 		bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
 		uv_layer = bm.loops.layers.uv.verify()
 
-		islands = utilities_uv.getAllIslands(bm, uv_layer)
-		bpy.ops.uv.select_all(action='SELECT')
+		islands = utilities_uv.get_islands(bm, uv_layer, bm.faces)
 		tested_edges = set()
 
 		for island in islands:

@@ -32,15 +32,14 @@ def select_texture(self, context):
 		if mode in self.name:
 			found_modes.append(mode)
 	
-	mode = max(found_modes, key=len)
-	print("Found mode: "+mode)
+	mode = max(found_modes, key=len, default=None)
 
 	prop = bpy.context.scene.bl_rna.properties["TT_bake_mode"]
 	enum_values = [e.identifier for e in prop.enum_items]
 	
 	# find matching enum
 	for key in enum_values:
-		if (mode+".bip") == key:
+		if f"{mode}.bip" == key:
 			bpy.context.scene.TT_bake_mode = key
 			break
 	

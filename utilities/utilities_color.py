@@ -1,7 +1,7 @@
 import bpy
 import bmesh
 from mathutils import Color
-from ..settings import tt_settings
+from ..settings import tt_settings, prefs
 
 material_prefix = "TT_color_"
 color_id_layer_name = "TexTools_colorID"
@@ -142,6 +142,17 @@ def set_polygon_colors(mesh, layer, polygons, color):
 	mesh.update()
 
 
+def is_color_id_object(obj):
+	return obj.type == 'MESH' and any(slot.material and slot.material.name.startswith(material_prefix) for slot in obj.material_slots)
+
+
+def refresh_materials():
+	"""Apply the palette to the Color ID materials that already exist"""
+	for index in range(tt_settings().color_ID_count):
+		if get_name(index) in bpy.data.materials:
+			assign_color(index)
+
+
 def assign_color(index):
 	material = get_material(index)
 	if material:
@@ -180,6 +191,14 @@ def get_color(index):
 	if index < tt_settings().color_ID_count:
 		return getattr(tt_settings(), f"color_ID_color_{index}")
 	return 0, 0, 0  # Default return (Black)
+
+
+def get_vertex_color(index):
+	"""The color as it is stored in the color attribute"""
+	color = get_color(index)
+	if prefs().bool_color_id_vertex_color_gamma:
+		return tuple(pow(channel, 1/gamma) for channel in color)
+	return tuple(color)
 
 
 def set_color(index, color):
@@ -241,9 +260,9 @@ def color_to_hex(color):
 	for i in range(3):
 		rgb.append(pow(color[i], 1.0/gamma))
 
-	r = int(rgb[0]*255)
-	g = int(rgb[1]*255)
-	b = int(rgb[2]*255)
+	r = round(rgb[0]*255)
+	g = round(rgb[1]*255)
+	b = round(rgb[2]*255)
 
 	return f"#{r:02X}{g:02X}{b:02X}"
 

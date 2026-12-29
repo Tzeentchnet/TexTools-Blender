@@ -25,7 +25,7 @@ class op(bpy.types.Operator):
 			return False
 		for area in bpy.context.screen.areas:
 			if area.ui_type == 'UV':
-				return area.spaces[0].image
+				return area.spaces[0].image is not None
 		return False
 
 
@@ -48,7 +48,7 @@ class op(bpy.types.Operator):
 
 def preview_texture(self, context):
 	# Collect all low objects from bake sets
-	objects = {ob for s in settings.sets for ob in s.objects_low if ob.data.uv_layers and ob.select_get()}
+	objects = {ob for s in utilities_bake.validate_sets() for ob in s.objects_low if ob.data.uv_layers and ob.select_get()}
 
 	if objects:
 		# Get background image
@@ -76,29 +76,19 @@ def preview_texture(self, context):
 				node_image = material.node_tree.nodes["image"]
 				node_image.image = image
 
-				if obj.modifiers:
-					for m in obj.modifiers:
-						if 'TT-material-override' in m.name:
-							if m.node_group.name == 'TT-material-override-' + obj.name:
-								break
-							else:
-								obj.modifiers.remove(m)
-					else:
-						obj.modifiers.new(name='TT-material-override', type='NODES')
-						nodegroup = base_nodegroup.copy()
-						nodegroup.name = 'TT-material-override-' + obj.name
-						node_material = nodegroup.nodes["material"]
-						node_material.inputs[2].default_value = material
-						obj.modifiers.active.node_group = nodegroup
-						obj.modifiers.active.show_render = False
+				for m in list(obj.modifiers):
+					if 'TT-material-override' in m.name:
+						if m.node_group and m.node_group.name == 'TT-material-override-' + obj.name:
+							break
+						obj.modifiers.remove(m)
 				else:
-					obj.modifiers.new(name='TT-material-override', type='NODES')
 					nodegroup = base_nodegroup.copy()
 					nodegroup.name = 'TT-material-override-' + obj.name
 					node_material = nodegroup.nodes["material"]
 					node_material.inputs[2].default_value = material
-					obj.modifiers.active.node_group = nodegroup
-					obj.modifiers.active.show_render = False
+					modifier = obj.modifiers.new(name='TT-material-override', type='NODES')
+					modifier.node_group = nodegroup
+					modifier.show_render = False
 				move_modifier_to_index(obj, 'TT-material-override', len(obj.modifiers)-1)
 
 			bpy.context.view_layer.objects.active = bpy.data.objects[preactiv_name]

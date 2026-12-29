@@ -18,7 +18,7 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -53,7 +53,7 @@ def rectify(self, context, me=None, bm=None, uv_layers=None):
 
 	for island in islands:
 		bpy.ops.uv.select_all(action='DESELECT')
-		utilities_uv.set_selected_faces(island, bm, uv_layers)
+		utilities_uv.set_selected_faces(island)
 		main(me, bm, uv_layers, island, faces_loops)
 	
 	# Restore selection
@@ -131,7 +131,7 @@ def main(me, bm, uv_layers, selFacesMix, faces_loops, return_discarded_faces=Fal
 		# At least one face is selected -> rectify
 		targetFace = bm.faces.active
 		# Active face checks
-		if targetFace is None or len({loop for loop in targetFace.loops}.intersection(filteredVerts)) != len(targetFace.verts) or targetFace.select == False or len(targetFace.verts) != 4:
+		if targetFace not in selFaces:
 			targetFace = selFaces[0]
 		
 		ShapeFace(uv_layers, targetFace, vertsDict)
@@ -152,7 +152,7 @@ def ListsOfVerts(bm, uv_layers, selFacesMix, faces_loops):
 	discarded_faces = set()
 	vertsDict = defaultdict(list)
 	
-	for f in selFacesMix:
+	for f in sorted(selFacesMix, key=lambda face: face.index):
 		isFaceSel = True
 		facesEdgeVerts = [l[uv_layers] for l in faces_loops[f]]
 		if len(faces_loops[f]) < len(f.loops):
@@ -220,28 +220,21 @@ def ShapeFace(uv_layers, targetFace, vertsDict):
 
 	verts = [leftUp, leftDown, rightDown, rightUp]
 
-	ratioX, ratioY = ImageRatio()
 	min = float('inf')
 	minV = verts[0]
+	cursors = [utilities_uv.get_cursor_location(area.spaces[0]) for area in bpy.context.screen.areas if area.ui_type == 'UV']
 	for v in verts:
-		if v is None:
-			continue
-		for area in bpy.context.screen.areas:
-			if area.ui_type == 'UV':
-				loc = area.spaces[0].cursor_location
-				hyp = hypot(loc.x/ratioX -v.uv.x, loc.y/ratioY -v.uv.y)
-				if (hyp < min):
-					min = hyp
-					minV = v
+		for loc in cursors:
+			hyp = hypot(loc.x -v.uv.x, loc.y -v.uv.y)
+			if (hyp < min):
+				min = hyp
+				minV = v
 
 	MakeUvFaceEqualRectangle(vertsDict, leftUp, rightUp, rightDown, leftDown, minV)
 
 
 
 def MakeUvFaceEqualRectangle(vertsDict, leftUp, rightUp, rightDown, leftDown, startv):
-	ratioX, ratioY = ImageRatio()
-	ratio = ratioX/ratioY
-	
 	if startv is None: startv = leftUp.uv
 	elif AreVertsQuasiEqual(startv, rightUp): startv = rightUp.uv
 	elif AreVertsQuasiEqual(startv, rightDown): startv = rightDown.uv
@@ -455,18 +448,6 @@ def FollowActiveUV(me, f_act, faces):
 	walk_face_init(faces, f_act)
 	for f_triple in walk_face(f_act):
 		apply_uv(*f_triple)
-
-
-
-def ImageRatio():
-	ratioX, ratioY = 256,256
-	for a in bpy.context.screen.areas:
-		if a.type == 'IMAGE_EDITOR':
-			img = a.spaces[0].image
-			if img and img.size[0] != 0:
-				ratioX, ratioY = img.size[0], img.size[1]
-			break
-	return ratioX, ratioY
 
 
 

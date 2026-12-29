@@ -178,7 +178,7 @@ class Panel_Preferences(AddonPreferences):
 		default=False
 	)
 	bool_color_id_vertex_color_gamma: BoolProperty(
-		name="Apply gamma to ID Colors in Vextex Color mode for visual consistency", 
+		name="Apply gamma to ID Colors in Vertex Color mode for visual consistency", 
 		default=False
 	)
 	bool_modifier_auto_high: BoolProperty(
@@ -236,13 +236,13 @@ class Panel_Preferences(AddonPreferences):
 		box.separator()
 		col = box.column(align=True)
 		col.prop(self, "bake_color_space_def", icon='IMAGE_ZDEPTH')
-		if self.bake_device == 'STANDARD':
+		if self.bake_color_space_def == 'STANDARD':
 			col.label(text="Set sRGB as Color Space for all baked textures except for Normal maps.")
-		elif self.bake_device == 'PBR':
+		elif self.bake_color_space_def == 'PBR':
 			col.label(text="Set Linear as Color Space for all baked maps except for Diffuse/Base Color, SSS/Emission color, colored Transmission, Environment, Combined or any custom Mode.")
-		elif self.bake_device == 'ASTANDARD':
+		elif self.bake_color_space_def == 'ASTANDARD':
 			col.label(text="Set ACES sRGB Texture as Color Space for all baked textures except for Normal maps.")
-		elif self.bake_device == 'APBR':
+		elif self.bake_color_space_def == 'APBR':
 			col.label(text="Set ACES Linear sRGB as Color Space for all baked maps except for Diffuse/Base Color, SSS/Emission color, colored Transmission, Environment, Combined or any custom Mode.")
 	
 		box.separator()
@@ -328,17 +328,13 @@ class UV_OT_op_select_bake_set(Operator):
 		return True
 
 	def execute(self, context):
-		premode = bpy.context.active_object.mode
-		if self.select_set != "":
-			for bset in settings.sets:
+		if self.select_set != "" and bpy.context.active_object:
+			premode = bpy.context.active_object.mode
+			for bset in utilities_bake.validate_sets():
 				if bset.name == self.select_set:
 					bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
 					bpy.ops.object.select_all(action='DESELECT')
-					for obj in bset.objects_low:
-						obj.select_set(True)
-					for obj in bset.objects_high:
-						obj.select_set(True)
-					for obj in bset.objects_cage:
+					for obj in bset.get_objects():
 						obj.select_set(True)
 					# Set active object to low poly to better visualize high and low wireframe color
 					if bset.objects_low:
@@ -363,7 +359,7 @@ class UV_OT_op_select_bake_type(Operator):
 
 	def execute(self, context):
 		objects = []
-		for bset in settings.sets:
+		for bset in utilities_bake.validate_sets():
 			if self.select_type == 'low':
 				objects += bset.objects_low
 			elif self.select_type == 'high':
@@ -373,12 +369,9 @@ class UV_OT_op_select_bake_type(Operator):
 			elif self.select_type == 'float':
 				objects += bset.objects_float
 			elif self.select_type == 'issue' and bset.has_issues:
-				objects += bset.objects_low
-				objects += bset.objects_high
-				objects += bset.objects_cage
-				objects += bset.objects_float
+				objects += bset.get_objects()
 
-		if objects:
+		if objects and bpy.context.active_object:
 			premode = bpy.context.active_object.mode
 			bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
 			bpy.ops.object.select_all(action='DESELECT')
@@ -419,8 +412,7 @@ def on_dropdown_uv_channel(self, context):
 
 def on_color_changed(self, context):
 	if tt_settings().color_assign_mode == 'MATERIALS':
-		for i in range(0, tt_settings().color_ID_count):
-			utilities_color.assign_color(i)
+		utilities_color.refresh_materials()
 
 
 
@@ -431,23 +423,21 @@ def on_color_dropdown_template(self, context):
 	for i in range(0, len(hex_colors)):
 		color = utilities_color.hex_to_color("#"+hex_colors[i])
 		utilities_color.set_color(i, color)
-	
-	if tt_settings().color_assign_mode == 'MATERIALS':
-		utilities_color.assign_color(i)
 
 
 
 def on_color_count_changed(self, context):
-	if bpy.context.active_object and tt_settings().color_assign_mode == 'MATERIALS':
-		utilities_color.validate_face_colors(bpy.context.active_object)
+	obj = bpy.context.active_object
+	# This adds and removes material slots, so don't touch the objects that aren't using Color IDs
+	if obj and tt_settings().color_assign_mode == 'MATERIALS' and utilities_color.is_color_id_object(obj):
+		utilities_color.validate_face_colors(obj)
 
 
 
 def on_color_mode_change(self, context):
 	if tt_settings().color_assign_mode == 'MATERIALS':
 		# Refresh color palette of existing colored materials
-		for i in range(0, tt_settings().color_ID_count):
-			utilities_color.assign_color(i)
+		utilities_color.refresh_materials()
 	if bpy.context.active_object is not None:
 		if bpy.context.active_object.mode != 'EDIT' and bpy.context.active_object.mode != 'OBJECT':
 			bpy.ops.object.mode_set(mode='OBJECT')
@@ -602,7 +592,7 @@ class TexToolsSettings(PropertyGroup):
 	bake_sampling : EnumProperty(items= 
 		[('1', 'None', 'No Anti Aliasing (Fast)'), 
 		('2', '2x', 'Render 2x and downsample'), 
-		('4', '4x', 'Render 2x and downsample')], name = "AA", default = '1'
+		('4', '4x', 'Render 4x and downsample')], name = "AA", default = '1'
 	)
 	# Default Color Space have to be Linear as the first bake mode loaded in the UI before refreshing the bake mode is Tangent Normal
 	bake_color_space : EnumProperty(items= 
@@ -848,7 +838,7 @@ class UI_PT_Panel_Units(Panel):
 			row.scale_y = 1.75
 			row.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
 			row.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="", icon = 'TRASH')
-			if context.active_object and 'TT_CM_Scale' in context.active_object:
+			if context.active_object and op_texel_checker_map.has_tiling(context.active_object):
 				row = col.row(align = True)
 				row.prop(context.active_object, "TT_CM_Scale", text="Tiling")
 
@@ -1051,7 +1041,9 @@ class UI_PT_Panel_Bake(Panel):
 		box = row.box()
 		col = box.column(align=True)
 
-		if not (tt_settings().bake_freeze_selection and len(settings.sets) > 0):
+		if tt_settings().bake_freeze_selection and len(settings.sets) > 0:
+			utilities_bake.validate_sets()
+		else:
 			# Update sets
 			settings.sets = utilities_bake.get_bake_sets()
 
@@ -1133,10 +1125,7 @@ class UI_PT_Panel_Bake(Panel):
 				if image.filepath != "":
 					row.operator(op_texture_open.op.bl_idname, text="", icon_value=icon_get("op_texture_open") ).name = image.name
 				else:
-					if bpy.app.debug_value != 0:
-						row.operator(op_texture_save.op.bl_idname, text="", icon_value=icon_get("op_texture_save") ).name = image.name
-					else:
-						pass
+					row.operator(op_texture_save.op.bl_idname, text="", icon_value=icon_get("op_texture_save") ).name = image.name
 				
 				row.operator(op_texture_remove.op.bl_idname, text="", icon='X' ).name = image.name
 
@@ -1150,12 +1139,6 @@ class UI_PT_Panel_Bake(Panel):
 		if bpy.app.debug_value != 0:
 			row = col.row()
 			row.label(text=f"--> Mode: '{bpy.context.scene.TT_bake_mode}'")
-
-		# Warning: Wrong bake mode, require 
-		if bake_mode == 'diffuse':
-			if bpy.context.scene.render.engine != 'CYCLES':
-				if bpy.context.scene.render.engine != op_bake.modes[bake_mode].engine:
-					col.label(text=f"Requires '{op_bake.modes[bake_mode].engine}'", icon='ERROR')
 
 		# Optional Parameters
 		col.separator()
@@ -1188,7 +1171,7 @@ class UI_PT_Panel_Bake(Panel):
 						col.prop(tt_settings(), param)
 
 		# Warning about projection requirement
-		if op_bake.modes[bake_mode].use_project == True and len(settings.sets) > 0:
+		if bake_mode in op_bake.modes and op_bake.modes[bake_mode].use_project and len(settings.sets) > 0:
 			if len(settings.sets[0].objects_high) == 0 or len(settings.sets[0].objects_low) == 0:
 				col.label(text="Need high and low;", icon='ERROR')
 				row = col.row()
@@ -1522,8 +1505,10 @@ def menu_IMAGE_uvs(self, context):
 		layout.operator(op_relax.op.bl_idname, text="Relax", icon_value = icon_get("op_relax"))
 
 	layout.separator()
-	layout.operator(op_island_align_sort.op.bl_idname, text="Sort H", icon_value = icon_get("op_island_align_sort_h"))
-	layout.operator(op_island_align_sort.op.bl_idname, text="Sort V", icon_value = icon_get("op_island_align_sort_v"))
+	for text, is_vertical, icon in (("Sort H", False, "op_island_align_sort_h"), ("Sort V", True, "op_island_align_sort_v")):
+		op = layout.operator(op_island_align_sort.op.bl_idname, text=text, icon_value = icon_get(icon))
+		op.is_vertical = is_vertical
+		op.padding = utilities_ui.get_padding()
 		
 	layout.separator()
 	layout.menu("VIEW3D_MT_submenu_align")
@@ -1718,6 +1703,10 @@ def register():
 		"op_color_from_elements.bip", 
 		"op_color_from_materials.bip", 
 		"op_extend_canvas_open.bip",
+		"op_extend_canvas_TL_active.bip",
+		"op_extend_canvas_TR_active.bip",
+		"op_extend_canvas_BL_active.bip",
+		"op_extend_canvas_BR_active.bip",
 		"op_island_align_edge.bip", 
 		"op_island_align_sort_h.bip", 
 		"op_island_align_sort_v.bip", 
@@ -1773,10 +1762,6 @@ def unregister():
 		except (RuntimeError, ValueError):
 			pass
 
-	try:
-		utilities_ui.unregister()
-	except Exception:
-		pass
 
 	for km, kmi in keymaps:
 		try:
@@ -1800,6 +1785,9 @@ def unregister():
 			menu_type.remove(menu_func)
 		except (AttributeError, ValueError):
 			pass
+
+	# Icons are removed once nothing can draw them
+	utilities_ui.unregister()
 
 	for owner, name in ((bpy.types.Scene, "texToolsSettings"), (bpy.types.Object, "TT_CM_Scale")):
 		try:

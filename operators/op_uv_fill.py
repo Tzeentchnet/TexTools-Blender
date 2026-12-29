@@ -18,7 +18,7 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -45,10 +45,7 @@ class op(bpy.types.Operator):
 		for obj in selected_obs:
 			bm = bmesh.from_edit_mesh(obj.data)
 			uv_layers = bm.loops.layers.uv.verify()
-			if sync:
-				selection = (f for f in bm.faces if f.select)
-			else:
-				selection = (f for f in bm.faces if utilities_uv.get_loop_selection(f.loops[0], uv_layers, bm=bm) and f.select)
+			selection = utilities_uv.get_selected_uv_faces(bm, uv_layers, rtype=iter)
 			points.extend(l[uv_layers].uv for f in selection for l in f.loops)
 			bmesh_ref_count_save.append(bm)
 
@@ -62,7 +59,7 @@ class op(bpy.types.Operator):
 			rotatable = abs(angle) > 0.00001
 			if rotatable:
 				prepivot = bpy.context.space_data.pivot_point
-				bpy.context.space_data.pivot_point = 'CENTER'
+				bpy.context.space_data.pivot_point = 'BOUNDING_BOX_CENTER'
 				if not (settings.bversion == 2.83 or settings.bversion == 2.91):
 					angle = -angle
 				bpy.ops.transform.rotate(value=angle)

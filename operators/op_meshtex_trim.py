@@ -54,7 +54,7 @@ def trim(self):
 			obj.modifiers.remove( obj.modifiers[name] )
 
 		modifier_bool = obj.modifiers.new(name=name, type='BOOLEAN')
-		modifier_bool.solver = 'FAST'
+		modifier_bool.solver = 'FLOAT'
 		modifier_bool.operation = 'INTERSECT'
 		modifier_bool.operand_type = 'OBJECT'
 		modifier_bool.object = obj_uv

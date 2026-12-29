@@ -6,6 +6,7 @@ class op(bpy.types.Operator):
 	bl_idname = "uv.textools_texture_reload_all"
 	bl_label = "Reload Textures and remove unused Textures"
 	bl_description = "Reload file textures and remove unused image and material data"
+	bl_options = {'UNDO'}
 
 	@classmethod
 	def poll(cls, context):
@@ -23,13 +24,13 @@ def main(context):
 	count_clear_img = 0
 	count_reload = 0
 
-	for material in bpy.data.materials:
+	for material in list(bpy.data.materials):
 		if not material.users:
 			count_clear_mat += 1
 			bpy.data.materials.remove(material, do_unlink=True)
 
 	# Clean up unused images
-	for image in bpy.data.images:
+	for image in list(bpy.data.images):
 		if not image.users:
 			count_clear_img += 1
 			bpy.data.images.remove(image, do_unlink=True)

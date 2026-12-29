@@ -15,8 +15,6 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
-			return False
 		if not bpy.context.active_object:
 			return False
 		if bpy.context.active_object not in bpy.context.selected_objects:
@@ -36,28 +34,18 @@ class op(bpy.types.Operator):
 
 def select_color(self, context, index):
 	obj = bpy.context.active_object
-	colors = utilities_color.get_active_color_layer(obj.data, 'TexTools_colorID')
-
-	if not colors:
+	if not utilities_color.get_active_color_layer(obj.data, utilities_color.color_id_layer_name):
 		self.report({'ERROR_INVALID_INPUT'}, "Object has no vertex colors")
 		return
 	
 	if obj.mode != 'EDIT':
 		bpy.ops.object.mode_set(mode='EDIT')
-
 	bpy.ops.mesh.select_all(action='DESELECT')
 
+	# Changing the mode reallocates the mesh data, so the layer can't be stored before this point
 	bpy.ops.object.mode_set(mode="OBJECT")
-	selected_polygons = list(filter(lambda p: p.select, obj.data.polygons))
-
-	target_color = utilities_color.get_color(index).copy()
-
-	# op_color_assign attempts to fix the gamma. So we need to do the same here
-	# so we can match what was assigned
-	gamma = 2.2
-	target_color[0] = pow(target_color[0],1/gamma)
-	target_color[1] = pow(target_color[1],1/gamma)
-	target_color[2] = pow(target_color[2],1/gamma)
+	colors = utilities_color.get_active_color_layer(obj.data, utilities_color.color_id_layer_name)
+	target_color = Color(utilities_color.get_vertex_color(index))
 
 	# Due the averaging color calculation we need to have a threshold.
 	# Depending on the colors this might need to be adjusted by the user

@@ -7,11 +7,18 @@ from ..utilities import utilities_texel
 
 name_texture = "TT_resize_area"
 
-utilities_ui.icon_register("op_extend_canvas_TL_active.bip")
-utilities_ui.icon_register("op_extend_canvas_TR_active.bip")
-utilities_ui.icon_register("op_extend_canvas_BL_active.bip")
-utilities_ui.icon_register("op_extend_canvas_BR_active.bip")
 
+
+def get_directions(self, context):
+	# A function because the icons aren't loaded until the add-on is registered. The items have to be kept referenced
+	global directions
+	directions = [(identifier, ' ', name, utilities_ui.icon_get(f"op_extend_canvas_{identifier}_active"), number) for identifier, name, number in (
+		('TL', 'Top Left', 0),
+		('BL', 'Bottom Left', 2),
+		('TR', 'Top Right', 1),
+		('BR', 'Bottom Right', 3)
+	)]
+	return directions
 
 
 def on_dropdown_size_x(self, context):
@@ -57,16 +64,11 @@ class op(bpy.types.Operator):
 		default = '1024'
 	)
 
-	direction : bpy.props.EnumProperty(name='direction', items=(
-		('TL',' ','Top Left', utilities_ui.icon_get("op_extend_canvas_TL_active"),0),
-		('BL',' ','Bottom Left', utilities_ui.icon_get("op_extend_canvas_BL_active"),2),
-		('TR',' ','Top Right', utilities_ui.icon_get("op_extend_canvas_TR_active"),1),
-		('BR',' ','Bottom Right', utilities_ui.icon_get("op_extend_canvas_BR_active"),3)
-	))
+	direction : bpy.props.EnumProperty(name='direction', items=get_directions)
 	
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False

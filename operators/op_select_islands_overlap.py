@@ -7,13 +7,13 @@ from ..utilities import utilities_uv
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_select_islands_overlap"
-	bl_label = "Select outline"
+	bl_label = "Select Overlap"
 	bl_description = "Select all overlapping UV islands but one"
 	bl_options = {'REGISTER', 'UNDO'}
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -50,8 +50,7 @@ def deselect(self, context):
 				face.select_set(False)
 		else:
 			for face in islands[0]:
-				for loop in face.loops:
-					utilities_uv.set_loop_selection(loop, uv_layers, False, bm=bm)
+				face.uv_select_set(False)
 
 		utilities_uv.multi_object_loop_stop = True
 

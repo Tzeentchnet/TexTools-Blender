@@ -41,12 +41,12 @@ def image_resize(image, size_x, size_y):
 
 def checker_images_cleanup():
 	#Unneeded materials have to be deleted before unneeded images because images have them as users
-	for material in bpy.data.materials:
+	for material in list(bpy.data.materials):
 		if material and image_material_prefix in material.name:
 			if not material.users:
 				bpy.data.materials.remove(material, do_unlink=True)
 
-	for image in bpy.data.images:
+	for image in list(bpy.data.images):
 		if image and image_material_prefix in image.name:
 			if not image.users:
 				bpy.data.images.remove(image, do_unlink=True)

@@ -12,8 +12,6 @@ class op(bpy.types.Operator):
 	
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
-			return False
 		if not bpy.context.active_object:
 			return False
 		if bpy.context.active_object not in bpy.context.selected_objects:
@@ -42,14 +40,14 @@ def clear_colors(self, context):
 		for i in range(count):
 			bpy.ops.object.material_slot_remove()
 		# Delete materials if not used
-		for material in bpy.data.materials:
+		for material in list(bpy.data.materials):
 			if utilities_color.material_prefix in material.name:
 				if not material.users:
 					bpy.data.materials.remove(material, do_unlink=True)
 		bpy.ops.object.mode_set(mode=previous_mode)
 
 	else:	#mode == VERTEXCOLORS
-		utilities_color.remove_color_layer(obj.data, 'TexTools_colorID')
+		utilities_color.remove_color_layer(obj.data, utilities_color.color_id_layer_name)
 
 	# Show Material or Data Tab
 	utilities_color.update_properties_tab()

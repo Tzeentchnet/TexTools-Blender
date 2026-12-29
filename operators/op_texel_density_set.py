@@ -18,7 +18,7 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -50,13 +50,11 @@ class op(bpy.types.Operator):
 
 
 def set_texel_density(self, context, edit_mode, getmode, setmode, density, udim_tile, column, row):
-	is_sync = bpy.context.scene.tool_settings.use_uv_select_sync
 	obj = bpy.context.active_object
 	if obj.type != 'MESH' or not obj.data.uv_layers:
 		return
 
 	bpy.ops.object.mode_set(mode='EDIT')
-	selection_mode = bpy.context.scene.tool_settings.uv_select_mode
 
 	me = bpy.context.active_object.data
 	bm = bmesh.from_edit_mesh(me)
@@ -76,7 +74,7 @@ def set_texel_density(self, context, edit_mode, getmode, setmode, density, udim_
 		# Collect image/texture
 		image = utilities_texel.get_object_texture_image(obj)
 		if not image:
-			self.report({'INFO'}, "No Texture found, assign Checker map or texture first" )
+			self.report({'INFO'}, "No texture found in the materials, assign one or choose a size instead of Image" )
 			return
 		if image.source =='TILED':
 			udim_tile, column, row = utilities_uv.get_UDIM_tile_coords(obj)
@@ -95,25 +93,17 @@ def set_texel_density(self, context, edit_mode, getmode, setmode, density, udim_
 		size = int(getmode)
 
 	if getmode != 'IMAGE' or (image and getmode == 'IMAGE'):
-		if is_sync:
-			bpy.context.scene.tool_settings.use_uv_select_sync = False
-			bpy.ops.uv.select_all(action='DESELECT')
-			for face in object_faces:
-				for loop in face.loops:
-					utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
-
 		# Collect groups of faces to scale together
 		if setmode == 'ISLAND':
 			if edit_mode:
-				group_faces = utilities_uv.getSelectionIslands(bm, uv_layers)
+				# The faces selected in an island are scaled together, even if they aren't contiguous
+				islands = utilities_uv.get_islands(bm, uv_layers, (face for face in bm.faces if face.select))
+				group_faces = [faces for faces in (island.intersection(object_faces) for island in islands) if faces]
 			else:
-				group_faces = utilities_uv.getAllIslands(bm, uv_layers)
+				group_faces = utilities_uv.get_islands(bm, uv_layers, bm.faces)
 		else:	
 			# setmode == 'ALL' Scale all faces together
-			if edit_mode:
-				group_faces = [utilities_uv.get_selected_uv_faces(bm, uv_layers)]
-			else:
-				group_faces = [bm.faces]
+			group_faces = [object_faces]
 
 		for group in group_faces:
 			sum_area_vt = 0
@@ -180,10 +170,3 @@ def set_texel_density(self, context, edit_mode, getmode, setmode, density, udim_
 							loop[uv_layers].uv = loop[uv_layers].uv * scale
 
 	bmesh.update_edit_mesh(me, loop_triangles=False)
-
-	# Workaround for selection not flushing properly from loops to EDGE Selection Mode, apparently since UV edge selection support was added to the UV space
-	bpy.ops.uv.select_mode(type='VERTEX')
-	bpy.context.scene.tool_settings.uv_select_mode = selection_mode
-
-	if is_sync:
-		bpy.context.scene.tool_settings.use_uv_select_sync = True

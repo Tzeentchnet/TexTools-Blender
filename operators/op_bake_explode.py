@@ -3,6 +3,7 @@ import operator
 from mathutils import Vector
 
 from .. import settings
+from ..utilities import utilities_bake
 
 frame_range = 50
 
@@ -28,7 +29,10 @@ class op(bpy.types.Operator):
 
 
 def explode(self):
-	sets = settings.sets
+	sets = utilities_bake.validate_sets()
+	if len(sets) <= 1:
+		self.report({'ERROR_INVALID_INPUT'}, "Two or more bake sets are needed")
+		return
 
 	set_bounds = {}
 	set_volume = {}
@@ -71,7 +75,7 @@ def explode(self):
 
 
 def offset_set(bset, delta, margin, dir_offset_last_bbox):
-	objects = bset.objects_low + bset.objects_high + bset.objects_cage
+	objects = bset.get_objects()
 
 	# Which Direction?
 	delta_max = max(abs(delta.x), abs(delta.y), abs(delta.z))
@@ -167,7 +171,7 @@ def merge_bounds(bounds):
 
 
 def get_bbox_set(bset):
-	objects = bset.objects_low + bset.objects_high + bset.objects_cage
+	objects = bset.get_objects()
 	bounds = []
 	for obj in objects:
 		bounds.append( get_bbox(obj) )

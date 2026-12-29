@@ -1,5 +1,6 @@
 import math
 import random
+import zlib
 import bpy
 import bmesh
 import bl_math
@@ -81,13 +82,9 @@ def main(self, context, udim_tile=1001, column=0, row=0):
 		me = obj.data
 		bm = bmesh.from_edit_mesh(me)
 		uv_layers = bm.loops.layers.uv.verify()
-		sync = bpy.context.scene.tool_settings.use_uv_select_sync
 
 		if self.bool_face:
-			if sync:
-				group = {f for f in bm.faces if f.select}
-			else:
-				group = utilities_uv.get_selected_uv_faces(bm, uv_layers)
+			group = utilities_uv.get_selected_uv_faces(bm, uv_layers)
 		else:
 			group = utilities_uv.get_selected_islands(bm, uv_layers)
 
@@ -95,8 +92,9 @@ def main(self, context, udim_tile=1001, column=0, row=0):
 			continue
 
 		counter += 1
+		obj_seed = zlib.crc32(obj.name.encode())	# The same in every session, unlike id() or hash()
 		for e2, f in enumerate(group, start=100):
-			seed = e1*e2+self.rand_seed+id(obj)
+			seed = e1*e2+self.rand_seed+obj_seed
 			random.seed(seed)
 			rand_rotation = random.uniform(-self.rotation, self.rotation)
 			random.seed(seed+2)

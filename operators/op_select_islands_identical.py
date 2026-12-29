@@ -13,7 +13,7 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -71,10 +71,6 @@ def swap(self, context, island_stats_source):
 	sync = bpy.context.scene.tool_settings.use_uv_select_sync
 	if sync:
 		selection_mode = tuple(bpy.context.scene.tool_settings.mesh_select_mode)
-	else:
-		selection_mode = bpy.context.scene.tool_settings.uv_select_mode
-
-	if sync:
 		bpy.ops.mesh.select_all(action='SELECT')
 	else:
 		bpy.ops.uv.select_all(action='SELECT')
@@ -96,17 +92,11 @@ def swap(self, context, island_stats_source):
 	else:
 		bpy.ops.uv.select_all(action='DESELECT')
 		for island in islands_equal:
-			for face in island:
-				for loop in face.loops:
-					utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
+			utilities_uv.set_selected_faces(island)
 
 
 	if sync:
 		bpy.context.scene.tool_settings.mesh_select_mode = selection_mode
-	else:
-		# Workaround for selection not flushing properly from loops to EDGE Selection Mode, apparently since UV edge selection support was added to the UV space
-		bpy.ops.uv.select_mode(type='VERTEX')
-		bpy.context.scene.tool_settings.uv_select_mode = selection_mode
 
 
 
@@ -142,7 +132,7 @@ class Island_stats:
 		if self.countLinkedFaces != other.countLinkedFaces:
 			return False
 
-		# area needs to be 90%+ identical
-		if min(self.area, other.area)/max(self.area, other.area) < 0.7:
+		# area needs to be 70%+ identical
+		if min(self.area, other.area) < 0.7 * max(self.area, other.area):
 			return False
 		return True

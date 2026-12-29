@@ -6,7 +6,9 @@ bversion_reg = re.match(r"^(\d\.\d?\d)", bversion_string)
 bversion = float(bversion_reg.group(0))
 
 selection_uv_mode = ''
-selection_uv_loops = set()
+selection_uv_verts = set()
+selection_uv_edges = set()
+selection_uv_faces = set()
 selection_uv_pivot = ''
 selection_uv_pivot_pos = (0,0)
 
@@ -18,13 +20,7 @@ selection_face_indexies = set()
 seam_edges = set()
 
 bake_error = ''
-bake_render_engine = ''
-bake_cycles_device = ''
-bake_cycles_samples = 1
-bake_target_mode = ''
-use_progressive_refine = False
-use_denoising = False
-bake_objects_hide_render = []
+bake_settings = []
 sets = []
 
 

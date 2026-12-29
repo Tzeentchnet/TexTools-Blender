@@ -13,8 +13,6 @@ class op(bpy.types.Operator):
 	
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
-			return False
 		if not bpy.context.active_object:
 			return False
 		if bpy.context.active_object not in bpy.context.selected_objects:
@@ -43,20 +41,20 @@ def color_elements(self, context):
 	# Collect groups
 	bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
 
-	faces_indices_processed = set(bm.faces)
+	faces_indices_processed = dict.fromkeys(bm.faces)	# An ordered set, for the colors to be always assigned the same way
 	groups = []
 	
 	while faces_indices_processed:
 		# Select face & extend
 		bpy.ops.mesh.select_all(action='DESELECT')
-		face = faces_indices_processed.pop()
+		face = next(iter(faces_indices_processed))
 		face.select = True
 		bpy.ops.mesh.select_linked(delimit={'NORMAL'})
 
 		faces = {f for f in faces_indices_processed if f.select}
-		faces_indices_processed.difference_update(faces)
-
 		faces.add(face)
+		for f in faces:
+			del faces_indices_processed[f]
 		groups.append(faces)
 
 

@@ -28,7 +28,6 @@ class op(bpy.types.Operator):
 
 
 	def execute(self, context):
-		selection_mode = bpy.context.scene.tool_settings.uv_select_mode
 		is_sync = bpy.context.scene.tool_settings.use_uv_select_sync
 		context_override = utilities_ui.GetContextViewUV()
 		if not context_override:
@@ -50,11 +49,6 @@ class op(bpy.types.Operator):
 			else:
 				bpy.ops.transform.translate(context_override, value=(column, row, 0), mirror=False, use_proportional_edit=False)
 
-		# Workaround for selection not flushing properly from loops to EDGE Selection Mode, apparently since UV edge selection support was added to the UV space
-		if settings.bversion >= 3.2:
-			with bpy.context.temp_override(**context_override):
-				bpy.ops.uv.select_mode(type='VERTEX')
-		bpy.context.scene.tool_settings.uv_select_mode = selection_mode
 		if is_sync:
 			bpy.context.scene.tool_settings.use_uv_select_sync = True
 
@@ -75,7 +69,7 @@ def unwrap_edges_pipe(self, context, padding):
 			return
 
 	# Extend loop selection
-	bpy.ops.mesh.loop_multi_select(ring=False)
+	bpy.ops.mesh.select_edge_loop_multi()
 	selected_edges = {edge for edge in bm.edges if edge.select}
 
 	if len(selected_edges) == 0:
@@ -102,8 +96,7 @@ def unwrap_edges_pipe(self, context, padding):
 	bpy.ops.uv.select_all(action='DESELECT')
 	for face in selected_faces:
 		face.select = True
-		for loop in face.loops:
-			utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
+	utilities_uv.set_selected_faces(selected_faces)
 
 	bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=padding)
 
@@ -134,8 +127,7 @@ def unwrap_edges_pipe(self, context, padding):
 				bpy.ops.mesh.select_all(action='DESELECT')
 				for face in rectified_faces:
 					face.select_set(True)
-					for loop in face.loops:
-						utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
+				utilities_uv.set_selected_faces(rectified_faces)
 				bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=padding)
 				op_rectify.main(me, bm, uv_layers, island, face_loops)
 
@@ -145,7 +137,7 @@ def unwrap_edges_pipe(self, context, padding):
 			bpy.ops.uv.select_all(action='DESELECT')
 			bpy.ops.uv.select_overlap(extend=False)
 			for f in rectified_faces:
-				if utilities_uv.get_loop_selection(f.loops[0], uv_layers, bm=bm):
+				if f.loops[0].uv_select_vert:
 					count -= 1
 				else:
 					count = 0
@@ -156,13 +148,11 @@ def unwrap_edges_pipe(self, context, padding):
 			bpy.ops.mesh.select_all(action='DESELECT')
 			for face in unrectified_faces:
 				face.select_set(True)
-				for loop in face.loops:
-					utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
+			utilities_uv.set_selected_faces(unrectified_faces)
 			bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=padding)
 
 
 	# Restore selection
 	for face in selected_faces:
 		face.select_set(True)
-		for loop in face.loops:
-			utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
+	utilities_uv.set_selected_faces(selected_faces)

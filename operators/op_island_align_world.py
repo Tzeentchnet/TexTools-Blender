@@ -26,9 +26,11 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
+			return False
+		if bpy.context.active_object.type != 'MESH':
 			return False
 		if bpy.context.active_object.mode != 'EDIT':
 			return False
@@ -44,17 +46,12 @@ class op(bpy.types.Operator):
 
 
 def main(self, context):
-	selection_mode = bpy.context.scene.tool_settings.uv_select_mode
 	obj = bpy.context.active_object
 	me = obj.data
 	bm = bmesh.from_edit_mesh(me)
 	uv_layers = bm.loops.layers.uv.verify()
-	sync = bpy.context.scene.tool_settings.use_uv_select_sync
 
-	if sync:
-		selected_faces = {f for f in bm.faces if f.select}
-	else:
-		selected_faces = {f for f in bm.faces if all([utilities_uv.get_loop_selection(loop, uv_layers, bm=bm) for loop in f.loops]) and f.select}
+	selected_faces = utilities_uv.get_selected_uv_faces(bm, uv_layers, rtype=set)
 	if not selected_faces:
 		return
 
@@ -123,11 +120,6 @@ def main(self, context):
 
 	bmesh.update_edit_mesh(obj.data)
 
-	# Workaround for selection not flushing properly from loops to EDGE Selection Mode, apparently since UV edge selection support was added to the UV space
-	if not sync:
-		bpy.ops.uv.select_mode(type='VERTEX')
-	bpy.context.scene.tool_settings.uv_select_mode = selection_mode
-
 
 
 def align_island(self, me, bm, uv_layers, faces, loops, x=0, y=1, flip_x=False, flip_y=False):
@@ -174,6 +166,9 @@ def align_island(self, me, bm, uv_layers, faces, loops, x=0, y=1, flip_x=False, 
 					avg_angle += a_delta
 			else:
 				avg_angle += a_delta
+
+	if not n_edges:	# All the edges are perpendicular to the selected axis
+		return
 
 	avg_angle /= n_edges
 

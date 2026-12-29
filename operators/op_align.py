@@ -49,10 +49,10 @@ class op(bpy.types.Operator):
 				bmeshes_refcount_safe.append(bm)
 				update_obj.append(obj)
 			else:
-				if sync:
-					corners = [luv for f in bm.faces if f.select for luv in f.loops]
+				if sync and not bm.uv_select_sync_valid:
+					corners = [luv for f in bm.faces if not f.hide for luv in f.loops if luv.vert.select]
 				else:
-					corners = [luv for f in bm.faces if f.select for luv in f.loops if utilities_uv.get_loop_selection(luv, uv_layer, bm=bm)]
+					corners = [luv for f in bm.faces if (sync or f.select) and not f.hide for luv in f.loops if luv.uv_select_vert]
 				if not corners:
 					continue
 				if align_mode == 'SELECTION':
@@ -121,7 +121,7 @@ def align_islands(groups, direction, general_bbox):
 			delta_y = general_bbox.min - bounds.min
 			delta = Vector((delta_x.x, delta_y.y))
 		else:
-			raise NotImplemented
+			raise NotImplementedError(direction)
 		if delta != Vector((0, 0)):
 			utilities_uv.translate_island(island, uv_layer, delta)
 
@@ -159,7 +159,7 @@ def align_corners(groups, direction, general_bbox):
 			elif direction == 'bottomright':
 				destination = Vector((general_bbox.max.x, general_bbox.min.y))
 			else:
-				raise NotImplemented
+				raise NotImplementedError(direction)
 
 			for luv in luvs:
 				luv[uv_layer].uv = destination
@@ -179,7 +179,7 @@ def recalc_general_bbox_from_align_mode(align_mode, direction, general_bbox):
 	if align_mode == 'SELECTION':
 		general_bbox = bb(general_bbox.min, general_bbox.max, general_bbox.center)
 	elif align_mode == 'CURSOR':
-		cursor = Vector(bpy.context.space_data.cursor_location.copy())
+		cursor = utilities_uv.get_cursor_location(bpy.context.space_data)
 		general_bbox = bb(cursor, cursor, cursor)
 	else:  # CANVAS
 		_, column, row = utilities_uv.get_UDIM_tile_coords(bpy.context.active_object)
@@ -194,6 +194,6 @@ def recalc_general_bbox_from_align_mode(align_mode, direction, general_bbox):
 		elif direction in {'horizontal', 'vertical', 'center'}:
 			canvas = Vector((column + 0.5, row + 0.5))
 		else:
-			raise NotImplemented
+			raise NotImplementedError(direction)
 		general_bbox = bb(canvas, canvas, canvas)
 	return general_bbox

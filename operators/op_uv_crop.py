@@ -15,7 +15,7 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -38,7 +38,6 @@ def crop(self, distort=False, general_bbox=None):
 		selection_mode = tuple(bpy.context.scene.tool_settings.mesh_select_mode)
 		bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
 	else:
-		selection_mode = bpy.context.scene.tool_settings.uv_select_mode
 		# Clean selection so that only entirely selected UV faces remain selected
 		bpy.ops.uv.select_split()
 
@@ -47,10 +46,7 @@ def crop(self, distort=False, general_bbox=None):
 		for obj in selected_obs:
 			bm = bmesh.from_edit_mesh(obj.data)
 			uv_layers = bm.loops.layers.uv.verify()
-			if sync:
-				selection = (f for f in bm.faces if f.select)
-			else:
-				selection = (f for f in bm.faces if utilities_uv.get_loop_selection(f.loops[0], uv_layers, bm=bm) and f.select)
+			selection = utilities_uv.get_selected_uv_faces(bm, uv_layers, rtype=iter)
 			bbox = BBox.calc_bbox_uv(selection, uv_layers)
 			general_bbox.union(bbox)
 
@@ -86,8 +82,4 @@ def crop(self, distort=False, general_bbox=None):
 	bpy.context.space_data.cursor_location = precursor
 	if sync:
 		bpy.context.scene.tool_settings.mesh_select_mode = selection_mode
-	else:
-		# Workaround for selection not flushing properly from loops to EDGE Selection Mode, apparently since UV edge selection support was added to the UV space
-		bpy.ops.uv.select_mode(type='VERTEX')
-		bpy.context.scene.tool_settings.uv_select_mode = selection_mode
 	return {'FINISHED'}

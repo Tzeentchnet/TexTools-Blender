@@ -44,6 +44,12 @@ class op(bpy.types.Operator):
 
 
 
+def has_tiling(obj):
+	"""Whether the TT_CM_Scale property, read by the checker materials, has any effect on the object"""
+	return obj.modifiers.get('TT-checker-override') is not None
+
+
+
 def assign_checker_map():
 	obj = bpy.context.active_object
 	if obj.type != 'MESH' or not obj.data.uv_layers:
@@ -72,7 +78,7 @@ def assign_checker_map():
 		obj.modifiers.active.show_render = False
 
 	move_modifier_to_index(obj, 'TT-checker-override', len(obj.modifiers)-1)
-	if 'TT_CM_Scale' not in obj:
+	if not obj.is_property_set('TT_CM_Scale'):
 		obj.TT_CM_Scale = 1
 
 

@@ -15,6 +15,17 @@ license = [
 	"SPDX:GPL-3.0-or-later",
 ]
 
+[build]
+paths_exclude_pattern = [
+	"__pycache__/",
+	"/.*",
+	"/dist/",
+	"/docs/",
+	"/tests/",
+	"/todo.md",
+	"/*.zip",
+]
+
 [permissions]
 files = "Required for baking textures and saving/loading images"
 clipboard = "Required for Color ID palette import and export"

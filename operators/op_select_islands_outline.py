@@ -13,7 +13,7 @@ class op(bpy.types.Operator):
 
 	@classmethod
 	def poll(cls, context):
-		if bpy.context.area.ui_type != 'UV':
+		if not bpy.context.area or bpy.context.area.ui_type != 'UV':
 			return False
 		if not bpy.context.active_object:
 			return False
@@ -32,7 +32,7 @@ class op(bpy.types.Operator):
 
 
 
-def select_outline(self, context, bm=None, uv_layers=None): #, linkloops=True added just for stitch to work, may slow down the script
+def select_outline(self, context, bm=None, uv_layers=None):
 	if bm is None:
 		bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
 		uv_layers = bm.loops.layers.uv.verify()
@@ -42,10 +42,10 @@ def select_outline(self, context, bm=None, uv_layers=None): #, linkloops=True ad
 	if sync:
 		selected_loops = {l for e in bm.edges for l in e.link_loops if e.select}
 	else:
-		selected_loops = {l for f in bm.faces for l in f.loops if utilities_uv.get_loop_edge_selection(l, uv_layers) and l.edge.select}
+		selected_loops = {l for f in bm.faces for l in f.loops if l.uv_select_edge and l.edge.select}
 
 	# Store previous edge seams
-	edges_seam = {l.edge for l in selected_loops if l.edge.seam}
+	edges_seam = {edge for edge in bm.edges if edge.seam}
 	
 	# Clear original seams
 	for edge in edges_seam:
@@ -69,17 +69,8 @@ def select_outline(self, context, bm=None, uv_layers=None): #, linkloops=True ad
 		bpy.ops.uv.select_all(action='DESELECT')
 		bpy.ops.uv.select_mode(type='EDGE')
 		for loop in boundary_loops:
-			utilities_uv.set_loop_selection(loop, uv_layers, True, bm=bm)
-			utilities_uv.set_loop_edge_selection(loop, uv_layers, True)
-			# if linkloops:
-			# 	utilities_uv.set_loop_selection(loop.link_loop_next, uv_layers, True, bm=bm)
-		# Workaround for selection not flushing properly from loops to EDGE Selection Mode, apparently since UV edge selection support was added to the UV space
-		# Not fully working though
-		# bpy.ops.uv.select_mode(type='VERTEX')
-		# bpy.ops.uv.select_mode(type='EDGE')
+			loop.uv_select_edge_set(True)
 
-	# Restore seam selection
-	for edge in boundary_edges:
-		edge.seam = False
-	for edge in edges_seam:
-		edge.seam = True
+	# Restore previous edge seams
+	for edge in bm.edges:
+		edge.seam = edge in edges_seam

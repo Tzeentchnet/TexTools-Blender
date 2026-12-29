@@ -1,6 +1,16 @@
 import bpy
+import os
 
-from bpy.props import *
+
+file_formats = {
+	'.png': 'PNG',
+	'.tga': 'TARGA',
+	'.jpg': 'JPEG',
+	'.jpeg': 'JPEG',
+	'.tif': 'TIFF',
+	'.tiff': 'TIFF',
+	'.exr': 'OPEN_EXR'
+}
 
 
 
@@ -9,86 +19,48 @@ class op(bpy.types.Operator):
 	bl_label = "Save Texture"
 	bl_description = "Choose a file path for saving the selected texture"
 
-	name : bpy.props.StringProperty(
-		name="image name",
-		default = ""
-	)
-
-	# Properties used by the file browser
-	# filepath = bpy.props.StringProperty(subtype="FILE_PATH")
-	# http://nullege.com/codes/show/src%40b%40l%40blenderpython-HEAD%40scripts%40addons_extern%40io_scene_valvesource%40import_smd.py/90/bpy.context.window_manager.fileselect_add/python
-	filepath : bpy.props.StringProperty(name="myName.png", description="Texture filepath", maxlen=1024, default="bla bla.png")
-	filter_folder : BoolProperty(name="Filter folders", description="", default=True, options={'HIDDEN'})
-	filter_glob : StringProperty(default="*.png;*.tga;*.jpg;*.tif;*.exr", options={'HIDDEN'})
+	name : bpy.props.StringProperty(name="image name", default="", options={'HIDDEN'})
+	filepath : bpy.props.StringProperty(name="File Path", description="Texture filepath", maxlen=1024, subtype='FILE_PATH')
+	check_existing : bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+	filter_image : bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+	filter_folder : bpy.props.BoolProperty(default=True, options={'HIDDEN'})
 
 
 	def invoke(self, context, event):
-		# if self.filepath == "":
-		# 	self.filepath = bpy.context.scene.FBXBundleSettings.path
-		# blend_filepath = context.blend_data.filepath
-		# https://blender.stackexchange.com/questions/6159/changing-default-text-value-in-file-dialogue
+		image = bpy.data.images.get(self.name)
+		if not image:
+			return {'CANCELLED'}
+
+		name = bpy.path.clean_name(image.name) + ('.exr' if image.is_float else '.png')
+		self.filepath = os.path.join(os.path.dirname(bpy.data.filepath), name)
 		context.window_manager.fileselect_add(self)
 		return {'RUNNING_MODAL'}
 
 
-	def draw(self, context):
-		layout = self.layout
-		layout.label(text="Choose your Unity Asset directory")
-
-	@classmethod
-	def poll(cls, context):
-		return True
-
-
 	def execute(self, context):
-		save_texture(self.filepath)
+		image = bpy.data.images.get(self.name)
+		if not image:
+			self.report({'ERROR'}, f"Image '{self.name}' not found")
+			return {'CANCELLED'}
+		if image.source == 'TILED':
+			self.report({'ERROR'}, "UDIM Tiles have to be saved from the Image menu of the editor")
+			return {'CANCELLED'}
+
+		extension = os.path.splitext(self.filepath)[1].lower()
+		if extension not in file_formats:
+			self.report({'ERROR'}, f"Unsupported file extension '{extension}', use one of: {' '.join(file_formats)}")
+			return {'CANCELLED'}
+
+		pre_format, pre_path = image.file_format, image.filepath_raw
+		image.file_format = file_formats[extension]
+		image.filepath_raw = self.filepath
+		try:
+			image.save()
+		except RuntimeError as error:
+			image.file_format = pre_format
+			image.filepath_raw = pre_path
+			self.report({'ERROR'}, str(error))
+			return {'CANCELLED'}
+
+		self.report({'INFO'}, f"Saved {self.filepath}")
 		return {'FINISHED'}
-
-
-
-def save_texture(path):
-	print("Save image.. "+path)
-
-
-# class op(bpy.types.Operator):
-# 	bl_idname = "uv.textools_texture_save"
-# 	bl_label = "Save Texture"
-# 	bl_description = "Save the texture"
-
-# 	name = bpy.props.StringProperty(
-# 		name="image name",
-# 		default = ""
-# 	)
-
-# 	@classmethod
-# 	def poll(cls, context):
-# 		return True
-	
-# 	def execute(self, context):
-# 		save_texture(self, context)
-# 		return {'FINISHED'}
-
-
-'''
-class op_ui_image_save(bpy.types.Operator):
-	bl_idname = "uv.textools_ui_image_save"
-	bl_label = "Save image"
-	bl_description = "Save this image"
-
-	image_name = bpy.props.StringProperty(
-		name="image name",
-		default = ""
-	)
-
-	@classmethod
-	def poll(cls, context):
-		return True
-
-	def execute(self, context):
-		# bpy.context.scene.tool_settings.use_uv_select_sync = False
-		# bpy.ops.mesh.select_all(action='SELECT')
-
-		print("Saving image {}".format(self.image_name))
-		# bpy.ops.image.save_as()
-		return {'FINISHED'}
-'''

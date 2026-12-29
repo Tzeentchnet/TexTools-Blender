@@ -19,29 +19,20 @@ class op(bpy.types.Operator):
 
 
 	def execute(self, context):
-		premode = bpy.context.active_object.mode
-
-		if self.bool_all:
-			group = {ob for ob in bpy.data.objects if ob.type == 'MESH'}
-		else:
-			bpy.ops.object.mode_set(mode='EDIT', toggle=False)
-			group = {ob for ob in bpy.context.objects_in_mode_unique_data if ob.type == 'MESH' and ob.select_get()}
-			bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
+		objects = bpy.data.objects if self.bool_all else bpy.context.selected_objects
+		group = [ob for ob in objects if ob.type == 'MESH']
 
 		for obj in group:
 			if obj.modifiers:
-				for m in obj.modifiers:
+				for m in list(obj.modifiers):
 					if m.name == 'TT-checker-override':
 						obj.modifiers.remove(m)
-			if 'TT_CM_Scale' in obj:
-				del obj['TT_CM_Scale']
+			obj.property_unset('TT_CM_Scale')
 
-		for nodegroup in bpy.data.node_groups:
+		for nodegroup in list(bpy.data.node_groups):
 			if nodegroup and 'TT-checker-override' in nodegroup.name:
 				if not nodegroup.users:
 					bpy.data.node_groups.remove(nodegroup, do_unlink=True)
 
 		utilities_texel.checker_images_cleanup()
-
-		bpy.ops.object.mode_set(mode=premode)
 		return {'FINISHED'}
