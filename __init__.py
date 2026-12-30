@@ -956,12 +956,6 @@ class UI_PT_Panel_Layout(Panel):
 		row.operator(op_island_align_world.op.bl_idname, text="Align World", icon_value = icon_get("op_island_align_world"))
 
 			
-		if bpy.app.debug_value != 0:
-			c = col.column(align=True)
-			c.alert = True
-			
-			c.operator(op_edge_split_bevel.op.bl_idname, text="Split Bevel")
-			
 		col.separator()
 		
 		col_tr = col.column(align=True)
@@ -1038,6 +1032,7 @@ class UI_PT_Panel_Layout(Panel):
 		col.separator()
 		if settings.bversion >= 3.2:
 			col.operator(op_stitch.op.bl_idname, text="Stitch", icon_value = icon_get("op_meshtex_trim_collapse"))
+		col.operator(op_edge_split_bevel.op.bl_idname, text="Split Sharp Edges", icon = 'MOD_EDGESPLIT')
 		col.operator(op_unwrap_edge_peel.op.bl_idname, text="Edge Peel", icon_value = icon_get("op_unwrap_edge_peel"))
 		row = col.row(align=True)
 		row.scale_y = 1.5

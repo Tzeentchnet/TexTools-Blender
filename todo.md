@@ -17,7 +17,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Interface And Documentation
 
-- [ ] **Finish or remove Split Bevel.** Its button only appears in Blender's debug mode, and it has no tests.
 - [ ] **Improve Rectify on uneven islands.** Users report stretched results. One suggestion is to straighten a single face and let Blender's Follow Active Quads do the rest ([#251](https://github.com/franMarz/TexTools-Blender/issues/251)).
 - [ ] **Regroup the UV Layout panel**, and add a Move mode to the align buttons ([#240](https://github.com/franMarz/TexTools-Blender/issues/240), [#242](https://github.com/franMarz/TexTools-Blender/issues/242)).
 - [ ] **Mark seams in one click** from sharp edges, or around the selected faces ([#142](https://github.com/franMarz/TexTools-Blender/issues/142), [#143](https://github.com/franMarz/TexTools-Blender/issues/143)).
@@ -26,7 +25,7 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 - [ ] **Run the tests on GitHub** for each push, on every supported Blender version.
 - [ ] **Build releases on GitHub.** The [distribution guide](docs/distribution.md#proposed-github-actions-workflow) has an outline, which still needs a step that installs Blender.
-- [ ] **Add the missing tests.** Color ID import and export, and Split Bevel have none.
+- [ ] **Add the missing tests.** Color ID import and export have none.
 - [ ] **Keep a changelog**, so that users can see what changed in each version. For now, only the notes of the GitHub releases tell them.
 - [ ] **Follow up on the pull requests upstream.** Four are open: [#298](https://github.com/franMarz/TexTools-Blender/pull/298) for black vertex colors, [#299](https://github.com/franMarz/TexTools-Blender/pull/299) for Checker Map, [#300](https://github.com/franMarz/TexTools-Blender/pull/300) for the Color ID buttons, and [#301](https://github.com/franMarz/TexTools-Blender/pull/301) for node groups that a bake changes.
 - [ ] **Offer the other fixes to upstream.** The code here also solves [#254](https://github.com/franMarz/TexTools-Blender/issues/254), [#274](https://github.com/franMarz/TexTools-Blender/issues/274), [#288](https://github.com/franMarz/TexTools-Blender/issues/288), and [#289](https://github.com/franMarz/TexTools-Blender/issues/289). Others have opened pull requests for the first three ([#265](https://github.com/franMarz/TexTools-Blender/pull/265), [#275](https://github.com/franMarz/TexTools-Blender/pull/275), [#294](https://github.com/franMarz/TexTools-Blender/pull/294)). It also has what the baking requests [#185](https://github.com/franMarz/TexTools-Blender/issues/185), [#221](https://github.com/franMarz/TexTools-Blender/issues/221), [#238](https://github.com/franMarz/TexTools-Blender/issues/238), [#247](https://github.com/franMarz/TexTools-Blender/issues/247), and [#264](https://github.com/franMarz/TexTools-Blender/issues/264) ask for.
@@ -38,4 +37,4 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 - [ ] **Remove the unused files.** Nothing uses `compositing.blend`, or `ao_legacy.png`, `displacement.png`, and `smoothness.png` in `assets/resources/bake_modes`. They take up 0.6 MB.
 - [ ] **Combine the material files.** `materials.blend`, `materials_2.80.blend`, and `materials_3.0.blend` are all in use, but their names refer to versions that no longer matter.
 - [ ] **Split up [\_\_init\_\_.py](__init__.py).** Preferences, settings, panels, and menus share one file of 1,850 lines.
-- [ ] **Remove the leftover debug output.** About 25 `print` calls write to the console, mostly in Split Bevel and Match Names.
+- [ ] **Remove the leftover debug output.** About 20 `print` calls write to the console, mostly in Match Names and in the shared baking code.

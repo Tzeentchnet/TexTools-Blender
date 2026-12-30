@@ -163,6 +163,22 @@ def two_connected_islands():
 	return obj
 
 
+def box_walls():
+	"""The walls of a box, joined at sharp edges"""
+	corners = ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0))
+
+	def position(u, v):
+		wall = min(int(u * 4), 3)
+		(x0, y0), (x1, y1) = corners[wall:wall + 2]
+		return x0 + (x1 - x0) * (u * 4 - wall), y0 + (y1 - y0) * (u * 4 - wall), v
+
+	obj = grids('walls', (8, 3, rectangle(0.5, 0.5, 0.88, 0.4), position))
+	for edge in obj.data.edges:
+		a, b = (obj.data.vertices[i].index % 9 for i in edge.vertices)
+		edge.use_edge_sharp = a == b and a in (2, 4, 6)
+	return obj
+
+
 def mixed_islands():
 	"""Two similar islands and a flipped one, two that overlap, one without any area, and two others"""
 	def wedge(center_u, center_v, direction=1):
@@ -199,6 +215,7 @@ def layout_tools():
 		'randomize', planks, select_everything, 'uv.textools_randomize',
 		strength=(0.22, 0), rotation=0, rand_seed=5)
 	yield from compare('stitch', two_connected_islands, select_shared_border, 'uv.textools_stitch')
+	yield from compare('split_sharp', box_walls, select_everything, 'uv.textools_edge_split_bevel', padding=32)
 
 
 def selection_tools():

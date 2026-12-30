@@ -180,7 +180,7 @@ def panel_textools():
 
 @image('panel-uv-layout', 'layout_panel')
 def panel_uv_layout():
-	return numbered_panel('panel_layout', 40, 882, [138, 248, 344, 400, 441, 510, 615, 721, 817])
+	return numbered_panel('panel_layout', 40, 911, [138, 248, 344, 400, 441, 510, 630, 750, 846])
 
 
 @image('panel-baking', 'bake')
@@ -231,6 +231,7 @@ register_uv_comparison('align-world', 'align_world')
 register_uv_comparison('rectify', 'rectify')
 register_uv_comparison('relax', 'relax')
 register_uv_comparison('sort', 'sort')
+register_uv_comparison('split-sharp-edges', 'split_sharp')
 register_uv_comparison('stitch', 'stitch')
 register_uv_comparison('straight', 'straight')
 

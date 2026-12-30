@@ -118,7 +118,7 @@ Images with unsaved changes, such as new bakes, stay as they are. To go back to 
 | 4 | Sort H, Sort V | [Sort islands](#sort-islands) |
 | 5 | Centralize, Randomize | [Centralize and Randomize](#centralize-and-randomize) |
 | 6 | Straighten, Rectify, Unwrap, Relax | [Straighten a grid](#straighten-a-grid), [Unwrap and Relax](#unwrap-and-relax) |
-| 7 | Stitch, Edge Peel, Iron Faces | [Stitch](#stitch-islands), [Edge Peel](#unwrap-a-pipe-with-edge-peel), [Iron Faces](#merge-faces-with-iron-faces) |
+| 7 | Stitch, Split Sharp Edges, Edge Peel, Iron Faces | [Stitch](#stitch-islands), [Split sharp edges](#split-sharp-edges), [Edge Peel](#unwrap-a-pipe-with-edge-peel), [Iron Faces](#merge-faces-with-iron-faces) |
 | 8 | Texel density | [Match the texel density](#match-the-texel-density) |
 | 9 | Similar, Overlap, Zero Area, Flipped, Outline | [Find islands](#find-islands) |
 
@@ -223,6 +223,20 @@ The colors in the picture come from **Display Stretch** in the overlays of the U
 The selected island keeps its shape, and the other one is adjusted where its border doesn't fit. If you select edges of several islands, the one with the lowest face number stays in place.
 
 ![Two islands before and after Stitch](ui/stitch.png)
+
+### Split Sharp Edges
+
+A baked normal map needs some space between the two sides of a sharp edge. Otherwise, their colors mix, and a line shows on the model. **Split Sharp Edges** opens a gap there and leaves the rest of the layout in place.
+
+1. Set the **Padding** in the TexTools panel. This is the width of the gap in pixels.
+2. In the UV Editor, select the edges, or simply all the UVs.
+3. Click **Split Sharp Edges**.
+
+![The four walls of a box as one island, and with a gap at each sharp edge](ui/split-sharp-edges.png)
+
+Only edges that are marked as sharp count. To mark more, select them in the 3D View and choose **Edge > Mark Sharp**. Edges that are already apart in the UVs stay as they are.
+
+The faces next to a gap get a little smaller. If they are too small for the whole gap, it gets narrower there and a message tells you. To have all the islands at the same scale instead, mark the edges as seams, unwrap, and pack the islands.
 
 ### Unwrap A Pipe With Edge Peel
 
@@ -636,6 +650,8 @@ Normal maps look best when the sharp edges of the low poly match the borders of 
 
 Enable **Soften own border** in its options to keep the seams inside an island smooth, like the vertical seam of a cylinder.
 
+If your model already has the right sharp edges, [split the UVs](#split-sharp-edges) at them instead.
+
 ## Preferences
 
 Open **Edit > Preferences > Add-ons**, search for TexTools, and open its entry.
@@ -709,8 +725,8 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | Centralize | `uv.textools_island_centralize` | [op_island_centralize.py](../operators/op_island_centralize.py) | Moves the selected islands by whole tiles into the 0-1 UV area, so a repeating texture looks the same. |
 | Unwrap | `uv.textools_uv_unwrap` | [op_uv_unwrap.py](../operators/op_uv_unwrap.py) | Unwraps the selected UVs and keeps the unselected ones in place. Pins on selected UVs are ignored. The hidden `axis` option is set by the U and V buttons. |
 | Stitch | `uv.textools_stitch` | [op_stitch.py](../operators/op_stitch.py) | Stitches neighboring UV islands to the current selection. |
+| Split Sharp Edges | `uv.textools_edge_split_bevel` | [op_edge_split_bevel.py](../operators/op_edge_split_bevel.py) | Opens a gap in the UVs at the selected sharp edges that are still joined. The `padding` option is the width in pixels, and starts with the Padding of the TexTools panel. |
 | Straighten<br>*Straighten Edge Chain* | `uv.textools_island_straighten_edge_loops` | [op_island_straighten_edge_loops.py](../operators/op_island_straighten_edge_loops.py) | Straightens a selected edge chain and relaxes the rest of the UV island. |
-| Split Bevel | `uv.textools_edge_split_bevel` | [op_edge_split_bevel.py](../operators/op_edge_split_bevel.py) | Splits UVs along selected hard edges and offsets them to create bevel spacing. The `radius` option controls the spacing amount. The button only appears in Blender's debug mode. |
 
 **Related Blender tools**
 
@@ -719,7 +735,8 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 - Similar: Relax overlaps with Blender's UV relax and `bpy.ops.uv.minimize_stretch` style workflows; TexTools exposes iterative smoothing and area preservation in one operator.
 - Similar: Unwrap overlaps with `bpy.ops.uv.unwrap`; TexTools keeps the unselected region in place and can limit the result to the U or V axis.
 - Similar: Stitch overlaps with `bpy.ops.uv.stitch`; TexTools works from the selected border edges and leaves that island as it is.
-- Partial: Rectify, Randomize, Straighten, and Split Bevel use custom UV geometry logic that has no single matching Blender 5 base operator.
+- Similar: Split Sharp Edges is related to `bpy.ops.uv.select_split`, which separates the selected faces without a gap; TexTools opens one with the same width everywhere.
+- Partial: Rectify, Randomize, and Straighten use custom UV geometry logic that has no single matching Blender 5 base operator.
 
 ### Island Alignment Tools
 

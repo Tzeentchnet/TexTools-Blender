@@ -539,6 +539,186 @@ class PartialSelection(TestCase):
 		self.assertEqual(len(islands), 1)
 
 
+class SplitSharpEdges(TestCase):
+	def setUp(self):
+		super().setUp()
+		tt().size = 1024, 1024
+
+	def build(self, is_sharp, obj=None, **options):
+		"""A grid of 4 x 4 faces with 128 pixels each. is_sharp gets the positions of the two vertices of an edge."""
+		obj = obj or patches(**{'origins': ((0.1, 0.1),), 'cells': 4, 'size': 0.5, **options})
+		activate(obj)
+		for edge in edit_bmesh(obj).edges:
+			edge.smooth = not is_sharp(*(vert.co.to_2d() for vert in edge.verts))
+		bmesh.update_edit_mesh(obj.data)
+		return obj
+
+	def split(self, expect='FINISHED', **options):
+		with uv_editor():
+			bpy.ops.uv.select_all(action='SELECT')
+		self.run_op('uv.textools_edge_split_bevel', expect=expect, **options)
+
+	def gaps(self, obj):
+		"""Pixels between both sides of each sharp edge, at its two ends"""
+		bm = edit_bmesh(obj)
+		layer = bm.loops.layers.uv.verify()
+
+		def position(loop, vert):
+			loop = loop if loop.vert == vert else loop.link_loop_next
+			return Vector(loop[layer].uv[i] * tt().size[i] for i in (0, 1))
+
+		gaps = []
+		for edge in bm.edges:
+			if not edge.smooth and len(edge.link_loops) == 2:
+				a, b = edge.link_loops
+				along = (position(a, edge.verts[1]) - position(a, edge.verts[0])).normalized()
+				self.assertClose(along, (position(b, edge.verts[1]) - position(b, edge.verts[0])).normalized(), 1e-3, "sides aren't parallel")
+				gaps.append(tuple(round(abs((position(a, vert) - position(b, vert)).cross(along)), 1) for vert in edge.verts))
+		return gaps
+
+	def areas(self, obj):
+		return [sum(a.cross(b) for a, b in zip(corners, corners[1:] + corners[:1])) / 2 for corners in uvs(obj)]
+
+	def test_line(self):
+		"""The gap has the same width in all directions, also in a texture that isn't square"""
+		for angle, size in ((0, (1024, 1024)), (0.3, (1024, 1024)), (0.3, (2048, 512)), (math.pi / 2, (2048, 512))):
+			with self.subTest(angle=angle, size=size):
+				reset()
+				tt().size = size
+				obj = self.build(lambda a, b: a.y == b.y == 2, angle=angle)
+				before = uvs(obj)
+				self.split(padding=16)
+				self.assertEqual(self.gaps(obj), [(16, 16)] * 4)
+				self.assertTrue(same_uvs(uvs(obj)[:4] + uvs(obj)[12:], before[:4] + before[12:]), "faces without a sharp edge changed")
+				self.assertTrue(same_uvs(uvs(obj), before, 16 / min(size)), "corners moved too far")
+
+	def test_corner_and_crossing(self):
+		corner = lambda a, b: (a.y == b.y == 2 and min(a.x, b.x) >= 2) or (a.x == b.x == 2 and min(a.y, b.y) >= 2)
+		crossing = lambda a, b: a.y == b.y == 2 or a.x == b.x == 2
+		for is_sharp, count in ((corner, 4), (crossing, 8)):
+			with self.subTest(count=count):
+				reset()
+				obj = self.build(is_sharp)
+				self.split(padding=16)
+				self.assertEqual(self.gaps(obj), [(16, 16)] * count)
+
+	def test_line_that_ends_inside(self):
+		"""The UVs stay joined at the end of the line"""
+		obj = self.build(lambda a, b: a.y == b.y == 2 and max(a.x, b.x) <= 2)
+		self.split(padding=16)
+		for face, corner in ((5, 2), (6, 3), (9, 1), (10, 0)):
+			self.assertClose(uvs(obj)[face][corner], (0.35, 0.35))
+		self.assertClose(uvs(obj)[4][3], (0.1, 0.35 - 8 / 1024))
+		self.assertClose(uvs(obj)[8][0], (0.1, 0.35 + 8 / 1024))
+
+	def test_cube(self):
+		"""Only the edges that are joined in the UVs move. The other sides of the faces stay in place."""
+		bpy.ops.mesh.primitive_cube_add()
+		obj = self.build(lambda a, b: True, bpy.context.object)
+		before = bounds(obj)
+		areas = self.areas(obj)
+		self.split(padding=16)
+		self.assertClose(bounds(obj), before)
+		side = 256
+		expected = sorted([(side - 16) ** 2, (side - 8) * side, (side - 8) * side, (side - 8) * side, (side - 8) * side, (side - 16) * side])
+		self.assertClose([area * 1024 ** 2 for area in areas], [side ** 2] * 6, 1)
+		self.assertClose(sorted(area * 1024 ** 2 for area in self.areas(obj)), expected, 1)
+
+	def test_split_twice(self):
+		"""Edges that are already apart don't move again"""
+		obj = self.build(lambda a, b: a.y == b.y == 2)
+		self.split(padding=16)
+		before = uvs(obj)
+		self.split(expect='CANCELLED', padding=16)
+		self.assertTrue(same_uvs(uvs(obj), before, 0))
+
+	def test_nothing_sharp(self):
+		obj = self.build(lambda a, b: False)
+		before = uvs(obj)
+		self.split(expect='CANCELLED')
+		self.assertTrue(same_uvs(uvs(obj), before, 0))
+
+	def test_selection(self):
+		"""Only the selected edges are split, and the selection stays the same"""
+		for sync in (False, True):
+			with self.subTest(sync=sync):
+				reset()
+				tt().size = 1024, 1024
+				tool().use_uv_select_sync = sync
+				obj = self.build(lambda a, b: a.y == b.y and a.y in (1, 3))
+				if sync:
+					bpy.ops.mesh.select_all(action='DESELECT')
+					bpy.ops.mesh.select_mode(type='EDGE')
+					for edge in edit_bmesh(obj).edges:
+						if all(vert.co.y == 1 for vert in edge.verts):
+							edge.select_set(True)
+					bmesh.update_edit_mesh(obj.data)
+					get_selection = lambda: [edge.select for edge in edit_bmesh(obj).edges]
+				else:
+					select_uv_edges(obj, [(face, 2) for face in range(4)])	# The upper edges of the first row, on one side only
+					get_selection = lambda: [loop.uv_select_edge for face in edit_bmesh(obj).faces for loop in face.loops]
+				selection = get_selection()
+				self.run_op('uv.textools_edge_split_bevel', padding=16)
+				self.assertEqual(sorted(self.gaps(obj)), [(0, 0)] * 4 + [(16, 16)] * 4)
+				self.assertEqual(get_selection(), selection)
+
+	def test_several_objects(self):
+		objects = [self.build(lambda a, b: a.y == b.y == 2, patches(name, origins=((0.1, 0.1),), cells=4, size=0.5)) for name in 'ab']
+		activate(*objects)
+		self.split(padding=16)
+		for obj in objects:
+			self.assertEqual(self.gaps(obj), [(16, 16)] * 4)
+
+	def test_small_faces(self):
+		"""The gap gets narrower before a face flips"""
+		is_sharp = lambda a, b: a.y == b.y and a.y in (1, 2, 3)
+		obj = self.build(is_sharp)
+		areas = self.areas(obj)
+		self.split(padding=256)
+		for area, before in zip(self.areas(obj), areas):
+			self.assertGreater(area, before * 0.2)
+		for gap in self.gaps(obj):
+			self.assertGreater(min(gap), 32)
+			self.assertLess(max(gap), 128)
+
+		# The message only counts the edges with a narrower gap
+		function = sub('operators.op_edge_split_bevel').split_sharp_edges
+		for padding, count in ((16, 0), (256, 12)):
+			reset()
+			obj = self.build(is_sharp)
+			bm = edit_bmesh(obj)
+			split, narrow = function(bm, bm.loops.layers.uv.verify(), (1024, 1024), padding, lambda loop: True)
+			self.assertEqual((len(split), len(narrow)), (12, count))
+
+	def test_outline(self):
+		"""The ends of a line slide along the outline of the island"""
+		verts = [(0, 0, 0), (4, 0, 0), (1, 1, 0), (3, 1, 0), (0, 2, 0), (4, 2, 0)]
+		faces = [(0, 1, 3, 2), (2, 3, 5, 4)]
+		obj = new_mesh_object("hourglass", verts, faces, [(0.1 + verts[i][0] / 8, 0.1 + verts[i][1] / 8) for face in faces for i in face])
+		self.build(lambda a, b: a.y == b.y == 1, obj)
+		self.split(padding=16)
+		self.assertEqual(self.gaps(obj), [(16, 16)])
+		half = 8 / 1024
+		self.assertClose(uvs(obj)[0][3], (0.1 + 1 / 8 - half, 0.1 + 1 / 8 - half))
+		self.assertClose(uvs(obj)[1][1], (0.1 + 3 / 8 + half, 0.1 + 1 / 8 + half))
+
+	def test_mirrored_halves(self):
+		"""Faces that lie on top of each other have no space between them to open"""
+		verts = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0)]
+		corners = [(0.1, 0.1), (0.3, 0.1), (0.3, 0.3), (0.1, 0.3), (0.3, 0.1), (0.1, 0.1), (0.1, 0.3), (0.3, 0.3)]
+		obj = self.build(lambda a, b: a.x == b.x == 1, new_mesh_object("halves", verts, [(0, 1, 4, 3), (1, 2, 5, 4)], corners))
+		self.split(expect='CANCELLED')
+		self.assertClose(uvs(obj)[0][1], (0.3, 0.1))
+
+	def test_padding_of_the_panel(self):
+		"""It's the default each time, also after another value was used"""
+		for panel, options, gap in ((10, {}, 10), (10, {'padding': 20}, 20), (6, {}, 6)):
+			tt().padding = panel
+			obj = self.build(lambda a, b: a.y == b.y == 2)
+			self.split(**options)
+			self.assertEqual(self.gaps(obj), [(gap, gap)] * 4)
+
+
 class UnusualMeshes(TestCase):
 	"""The tools read the UVs through a temporary mesh, so every kind of data has to survive that"""
 
