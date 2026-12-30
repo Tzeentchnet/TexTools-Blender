@@ -547,7 +547,7 @@ def get_editor_image():
 
 def store_bake_settings():
 	scene = bpy.context.scene
-	settings.bake_settings = [
+	return [
 		(owner, name, getattr(owner, name))
 		for owner, names in (
 			(scene.render, ('engine',)),
@@ -559,10 +559,9 @@ def store_bake_settings():
 	]
 
 
-def restore_bake_settings():
-	for owner, name, value in settings.bake_settings:
+def restore_bake_settings(bake_settings):
+	for owner, name, value in bake_settings:
 		setattr(owner, name, value)
-	settings.bake_settings = []
 
 
 def get_set_name_base(obj):

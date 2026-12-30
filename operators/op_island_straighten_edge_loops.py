@@ -47,7 +47,12 @@ def main(self, context):
 	bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
 	uv_layers = bm.loops.layers.uv.verify()
 
-	selected_faces_loops = utilities_uv.selection_store(bm, uv_layers, return_selected_faces_loops=True)
+	selection = utilities_uv.selection_store(bm)
+	selected_faces_loops = {}
+	for face in bm.faces:
+		selected_loops = [loop for loop in face.loops if loop.uv_select_vert] if face.select else ()
+		if selected_loops:
+			selected_faces_loops[face] = selected_loops
 
 	is_face_selected = utilities_uv.face_selection_test()
 	for face in selected_faces_loops.keys():
@@ -68,7 +73,7 @@ def main(self, context):
 
 		straighten(self, bm, uv_layers, island, openSegment)
 
-	utilities_uv.selection_restore(bm, uv_layers, restore_seams=True)
+	utilities_uv.selection_restore(selection, bm, restore_seams=True)
 
 
 

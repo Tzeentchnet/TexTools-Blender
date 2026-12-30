@@ -34,7 +34,6 @@ class op(bpy.types.Operator):
 
 def smooth_uv_islands(self, context):
 	bpy.ops.object.mode_set(mode='EDIT')
-	#utilities_uv.selection_store(bm, uv_layers)
 
 	# Smooth everything
 	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
@@ -73,5 +72,3 @@ def smooth_uv_islands(self, context):
 					tested_edges.add(edge)
 
 	bpy.ops.mesh.customdata_custom_splitnormals_clear()
-
-	#utilities_uv.selection_restore(bm, uv_layers)

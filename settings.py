@@ -1,31 +1,15 @@
+"""What the modules of the add-on share"""
 import bpy
 
-selection_uv_mode = ''
-selection_uv_verts = set()
-selection_uv_edges = set()
-selection_uv_faces = set()
-selection_uv_pivot = ''
-selection_uv_pivot_pos = (0,0)
-
-use_uv_sync = False
-selection_mode = [False, False, True]
-selection_vert_indexies = set()
-selection_edge_indexies = set()
-selection_face_indexies = set()
-seam_edges = set()
-
-bake_error = ''
-bake_settings = []
+# Bake sets of the selected objects, or the locked ones
 sets = []
+# Why the chosen bake mode can't be baked, for the panel
+bake_error = ''
 
 
 def tt_settings():
 	return bpy.context.scene.texToolsSettings
 
 
-def addon_package():
-	return __package__
-
-
 def prefs():
-	return bpy.context.preferences.addons[addon_package()].preferences
+	return bpy.context.preferences.addons[__package__].preferences

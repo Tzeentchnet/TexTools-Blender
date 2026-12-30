@@ -140,7 +140,7 @@ class op(bpy.types.Operator):
 	
 	def execute(self, context):
 		#Store selection
-		utilities_uv.selection_store()
+		selection = utilities_uv.selection_store()
 
 		# Get start and end size
 		size_A = Vector([ 
@@ -170,7 +170,7 @@ class op(bpy.types.Operator):
 		bpy.context.scene.texToolsSettings.size[1] = self.size_y
 
 		#Restore selection
-		utilities_uv.selection_restore()
+		utilities_uv.selection_restore(selection)
 
 		return {'FINISHED'}
 

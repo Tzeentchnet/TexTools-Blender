@@ -132,7 +132,7 @@ class op(bpy.types.Operator):
 		active_object = bpy.context.view_layer.objects.active
 		selected_objects = [obj for obj in bpy.context.selected_objects]
 		pre_selection_mode = active_object.mode if active_object else 'OBJECT'
-		ub.store_bake_settings()
+		bake_settings = ub.store_bake_settings()
 
 		warnings = []
 		passes = get_passes(bake_mode)
@@ -170,7 +170,7 @@ class op(bpy.types.Operator):
 			return {'CANCELLED'}
 
 		finally:
-			ub.restore_bake_settings()
+			ub.restore_bake_settings(bake_settings)
 			if bpy.context.object and bpy.context.object.mode != 'OBJECT':
 				bpy.ops.object.mode_set(mode='OBJECT')
 			bpy.ops.object.select_all(action='DESELECT')

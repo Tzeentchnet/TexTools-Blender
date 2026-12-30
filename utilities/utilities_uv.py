@@ -7,7 +7,7 @@ import numpy as np
 from collections import defaultdict
 from contextlib import contextmanager
 from mathutils import Vector
-from .. import settings
+from types import SimpleNamespace
 from . import utilities_ui
 
 
@@ -121,115 +121,82 @@ def multi_object_loop(func, *args, need_results=False, **kwargs):
 			return results
 
 
-def selection_store(bm=None, uv_layers=None, return_selected_UV_faces=False, return_selected_faces_loops=False):
+def selection_store(bm=None):
+	"""Returns the selection of the active object, and the settings that belong to it, for selection_restore"""
 	if bm is None:
 		bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
 
-	settings.use_uv_sync = bpy.context.scene.tool_settings.use_uv_select_sync
-	settings.selection_uv_mode = bpy.context.scene.tool_settings.uv_select_mode
+	tool_settings = bpy.context.scene.tool_settings
+	selection = SimpleNamespace(
+		use_uv_sync=tool_settings.use_uv_select_sync,
+		uv_mode=tool_settings.uv_select_mode,
+		mesh_mode=tuple(tool_settings.mesh_select_mode),
+		verts=set(), edges=set(), faces=set(),
+		uv_verts=set(), uv_edges=set(), uv_faces=set(),
+		seam_edges={edge for edge in bm.edges if edge.seam}
+	)
 
 	contextViewUV = utilities_ui.GetContextViewUV()
 	if contextViewUV:
-		settings.selection_uv_pivot = contextViewUV['area'].spaces[0].pivot_point
-		settings.selection_uv_pivot_pos = contextViewUV['area'].spaces[0].cursor_location.copy()
+		selection.pivot = contextViewUV['area'].spaces[0].pivot_point
+		selection.pivot_pos = contextViewUV['area'].spaces[0].cursor_location.copy()
 
-	# Clear previous selection
-	settings.selection_vert_indexies.clear()
-	settings.selection_edge_indexies.clear()
-	settings.selection_face_indexies.clear()
-	settings.selection_uv_verts.clear()
-	settings.selection_uv_edges.clear()
-	settings.selection_uv_faces.clear()
-	settings.seam_edges.clear()
-
-	settings.selection_mode = tuple(bpy.context.scene.tool_settings.mesh_select_mode)
-
-	if settings.selection_mode[0]:
-		for vert in bm.verts:
-			if vert.select:
-				settings.selection_vert_indexies.add(vert.index)
-	if settings.selection_mode[1]:
-		for edge in bm.edges:
-			if edge.select:
-				settings.selection_edge_indexies.add(edge.index)
-
-	is_face_selected = face_selection_test()
-	selected_faces = set()
-	selected_faces_loops = {}
+	if selection.mesh_mode[0]:
+		selection.verts = {vert.index for vert in bm.verts if vert.select}
+	if selection.mesh_mode[1]:
+		selection.edges = {edge.index for edge in bm.edges if edge.select}
 
 	for face in bm.faces:
 		if face.select:
-			settings.selection_face_indexies.add(face.index)
+			selection.faces.add(face.index)
 		if face.uv_select:
-			settings.selection_uv_faces.add(face.index)
-
-		face_selected_loops = []
+			selection.uv_faces.add(face.index)
 		for i, loop in enumerate(face.loops):
-			if loop.edge.seam:
-				settings.seam_edges.add(loop.edge)
 			if loop.uv_select_edge:
-				settings.selection_uv_edges.add((face.index, i))
+				selection.uv_edges.add((face.index, i))
 			if loop.uv_select_vert:
-				settings.selection_uv_verts.add((face.index, i))
-				face_selected_loops.append(loop)
+				selection.uv_verts.add((face.index, i))
 
-		if face.select:
-			if is_face_selected(face):
-				selected_faces.add(face)
-			if face_selected_loops:
-				selected_faces_loops[face] = face_selected_loops
-
-	if return_selected_UV_faces:
-		return selected_faces
-	elif return_selected_faces_loops:
-		return selected_faces_loops
+	return selection
 
 
-def selection_restore(bm=None, uv_layers=None, restore_seams=False):
+def selection_restore(selection, bm=None, restore_seams=False):
 	mode = bpy.context.object.mode
 	if mode != 'EDIT':
 		bpy.ops.object.mode_set(mode='EDIT')
 	if bm is None:
 		bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
 
-	bpy.context.scene.tool_settings.use_uv_select_sync = settings.use_uv_sync
-	bpy.context.scene.tool_settings.uv_select_mode = settings.selection_uv_mode
+	tool_settings = bpy.context.scene.tool_settings
+	tool_settings.use_uv_select_sync = selection.use_uv_sync
+	tool_settings.uv_select_mode = selection.uv_mode
 
 	contextViewUV = utilities_ui.GetContextViewUV()
 	if contextViewUV:
-		contextViewUV['area'].spaces[0].pivot_point = settings.selection_uv_pivot
-		contextViewUV['area'].spaces[0].cursor_location = settings.selection_uv_pivot_pos
+		contextViewUV['area'].spaces[0].pivot_point = selection.pivot
+		contextViewUV['area'].spaces[0].cursor_location = selection.pivot_pos
 
 	# Restore seams
 	if restore_seams:
-		set_seams(bm, settings.seam_edges)
+		set_seams(bm, selection.seam_edges)
 
 	bpy.ops.mesh.select_all(action='DESELECT')
 
 	# Selection Mode
-	bpy.context.scene.tool_settings.mesh_select_mode = settings.selection_mode
-	
-	if settings.selection_mode[0]:
-		bm.verts.ensure_lookup_table()
-		for index in settings.selection_vert_indexies:
-			if index < len(bm.verts):
-				bm.verts[index].select = True
-	if settings.selection_mode[1]:
-		bm.edges.ensure_lookup_table()
-		for index in settings.selection_edge_indexies:
-			if index < len(bm.edges):
-				bm.edges[index].select = True
-	bm.faces.ensure_lookup_table()
-	for index in settings.selection_face_indexies:
-		if index < len(bm.faces):
-			bm.faces[index].select = True
+	tool_settings.mesh_select_mode = selection.mesh_mode
+
+	for elements, indices in ((bm.verts, selection.verts), (bm.edges, selection.edges), (bm.faces, selection.faces)):
+		elements.ensure_lookup_table()
+		for index in indices:
+			if index < len(elements):
+				elements[index].select = True
 
 	# UV selection
 	for face in bm.faces:
-		face.uv_select = face.index in settings.selection_uv_faces
+		face.uv_select = face.index in selection.uv_faces
 		for i, loop in enumerate(face.loops):
-			loop.uv_select_vert = (face.index, i) in settings.selection_uv_verts
-			loop.uv_select_edge = (face.index, i) in settings.selection_uv_edges
+			loop.uv_select_vert = (face.index, i) in selection.uv_verts
+			loop.uv_select_edge = (face.index, i) in selection.uv_edges
 
 	bpy.context.view_layer.update()
 	bpy.ops.object.mode_set(mode=mode)
