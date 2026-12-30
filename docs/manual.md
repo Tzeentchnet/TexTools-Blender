@@ -657,7 +657,7 @@ Open **Edit > Preferences > Add-ons**, search for TexTools, and open its entry.
 | Bake Mode Panel Scale | Sets the size of the pictures in the bake mode menu. |
 | Texel Density Unit Scale | Multiplies the texel density, for example to work in pixels per centimeter. |
 | Apply gamma to ID Colors | Makes vertex colors look the same as the palette. |
-| Show help buttons on panels | Shows the buttons in the panel headers that open the online help of the original TexTools. |
+| Show help buttons on panels | Shows the buttons in the panel headers that open this manual at the section about the panel. |
 
 ## Tools In Blender's Menus
 

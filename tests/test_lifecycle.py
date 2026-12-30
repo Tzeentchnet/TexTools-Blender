@@ -1,4 +1,5 @@
 import re
+import types
 import warnings
 
 from harness import *
@@ -47,6 +48,39 @@ class Lifecycle(TestCase):
 			self.assertEqual(entries(), before)
 			self.assertIn('op_bake', icons.preview_icons)
 		self.assertTrue(bpy.context.scene.TT_bake_mode)
+
+	def test_help_buttons(self):
+		"""They open the section of the manual about their panel."""
+		module = load_addon()
+		with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'manual.md'), encoding='utf-8') as file:
+			titles = re.findall(r'^## (.+)$', file.read(), re.MULTILINE)
+		buttons, labels = [], []
+
+		class Layout:
+			def row(self, **_):
+				return self
+
+			def operator(self, _, **__):
+				buttons.append(types.SimpleNamespace())
+				return buttons[-1]
+
+			def label(self, text):
+				labels.append(text)
+		panels = [module.UI_PT_Panel_Layout, module.UI_PT_Panel_Bake, module.UI_PT_Panel_Colors, module.UI_PT_Panel_MeshTexture]
+		try:
+			for visible in (True, False):
+				prefs().bool_help = visible
+				buttons.clear()
+				labels.clear()
+				for panel in panels:
+					panel.draw_header(types.SimpleNamespace(layout=Layout()), bpy.context)
+				self.assertEqual(labels, ["UV Layout", "Baking", "Color ID", "Mesh UV Tools"])
+				self.assertLessEqual(set(labels), set(titles))
+				self.assertEqual([button.url for button in buttons], [
+					"https://github.com/Tzeentchnet/TexTools-Blender/blob/master/docs/manual.md#" + label.lower().replace(' ', '-')
+					for label in labels if visible])
+		finally:
+			prefs().bool_help = True
 
 	def test_icons_exist(self):
 		icons = sub('utilities.utilities_ui')

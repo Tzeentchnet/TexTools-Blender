@@ -90,6 +90,9 @@ from bpy.props import (
 
 from .settings import tt_settings, prefs
 
+manual_url = "https://github.com/Tzeentchnet/TexTools-Blender/blob/master/docs/manual.md"
+
+
 def on_bake_def_back_color_set(self, context):
 	if self.bool_bake_back_color:
 		tt_settings().bake_back_color = self.bake_back_color_def
@@ -793,6 +796,13 @@ class TexToolsSettings(PropertyGroup):
 
 
 
+def draw_help(layout, section):
+	"""Button that opens a section of the manual"""
+	if prefs().bool_help:
+		layout.operator("wm.url_open", text="", icon='INFO').url = f"{manual_url}#{section}"
+
+
+
 class UI_PT_Panel_Units(Panel):
 	bl_label = " "
 	bl_space_type = 'IMAGE_EDITOR'
@@ -909,8 +919,7 @@ class UI_PT_Panel_Layout(Panel):
 	def draw_header(self, _):
 		layout = self.layout
 		row = layout.row(align=True)
-		if prefs().bool_help:
-			row.operator("wm.url_open", text="", icon='INFO').url = "http://renderhjs.net/textools/blender/index.html#uvlayout"
+		draw_help(row, "uv-layout")
 		row.label(text ="UV Layout")
 
 	# def draw_header(self, _):
@@ -1082,8 +1091,7 @@ class UI_PT_Panel_Bake(Panel):
 	def draw_header(self, _):
 		layout = self.layout
 		row = layout.row(align=True)
-		if prefs().bool_help:
-			row.operator("wm.url_open", text="", icon='INFO').url = "http://renderhjs.net/textools/blender/index.html#texturebaking"
+		draw_help(row, "baking")
 		row.label(text ="Baking")
 
 	def draw(self, context):
@@ -1465,8 +1473,7 @@ class UI_PT_Panel_Colors(Panel):
 	def draw_header(self, _):
 		layout = self.layout
 		row = layout.row(align=True)
-		if prefs().bool_help:
-			row.operator("wm.url_open", text="", icon='INFO').url = "http://renderhjs.net/textools/blender/index.html#colorid"
+		draw_help(row, "color-id")
 		row.label(text ="Color ID")
 
 	def draw(self, context):
@@ -1560,8 +1567,7 @@ class UI_PT_Panel_MeshTexture(Panel):
 	def draw_header(self, _):
 		layout = self.layout
 		row = layout.row(align=True)
-		if prefs().bool_help:
-			row.operator("wm.url_open", text="", icon='INFO').url = "http://renderhjs.net/textools/blender/index.html#meshtexture"
+		draw_help(row, "mesh-uv-tools")
 		row.label(text ="Mesh UV Tools")
 
 	def draw(self, context):
