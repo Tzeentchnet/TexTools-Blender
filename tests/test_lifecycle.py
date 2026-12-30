@@ -202,6 +202,14 @@ class Lifecycle(TestCase):
 		resources = os.path.join(root, 'assets', 'resources')
 		self.assertEqual({name for name in os.listdir(resources) if '.' in name} - names, set())
 
+	def test_material_file(self):
+		"""The oldest version that is supported has to be able to read it."""
+		with bpy.data.libraries.load(sub('utilities.paths').MATERIALS_FILE) as (content, _):
+			pass
+		self.assertEqual(content.version[:2], (5, 0))
+		used = {mode.material for mode in sub('operators.op_bake').modes.values() if mode.material}
+		self.assertEqual({name for name in content.materials if name.startswith('bake_')}, used)
+
 	def test_bake_modes(self):
 		modes = sub('operators.op_bake').modes
 		thumbnails = sub('utilities.utilities_ui').thumbnail_previews

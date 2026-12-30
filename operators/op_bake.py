@@ -8,7 +8,6 @@ import numpy as np
 from ..utilities import utilities_ui
 from ..utilities import utilities_uv
 from ..utilities import utilities_color
-from ..utilities import paths
 from .. import settings
 from ..utilities import utilities_bake as ub
 from ..utilities import utilities_cage
@@ -519,7 +518,7 @@ def bake(sets, bake_mode, channel, size, is_single, sampling_scale, warnings, re
 
 		# Get custom materials
 		if mode.material:
-			setup_material_loaded(bake_mode, materials.load(mode.material, get_material_path(bake_mode)))
+			setup_material_loaded(bake_mode, materials.load(mode.material))
 		elif bake_mode == 'uv':
 			# The UVs are only available for baking when the material makes use of them
 			materials.load_attribute('ShaderNodeUVMap')
@@ -829,12 +828,6 @@ def setup_material_loaded(mode, material):
 			nodes["Distance"].outputs[0].default_value = tt_settings().bake_thickness_distance
 		if "Contrast" in nodes:
 			nodes["Contrast"].outputs[0].default_value = tt_settings().bake_thickness_contrast
-
-
-def get_material_path(mode):
-	if "bevel" in mode or "thickness" in mode:
-		return paths.resource_path("materials_2.80.blend")
-	return paths.resource_path("materials.blend")
 
 
 def cycles_bake(bake_mode, padding, sampling_scale, is_multi, obj_cage):

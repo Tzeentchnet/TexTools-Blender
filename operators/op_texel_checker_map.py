@@ -1,4 +1,5 @@
 import bpy
+import os
 
 from ..utilities import utilities_uv
 from ..utilities import paths
@@ -90,7 +91,7 @@ def move_modifier_to_index(obj, modifier_name, index):
 
 def get_nodegroup(name):
 	if bpy.data.node_groups.get(name) is None:
-		path = paths.resource_path("materials_3.0.blend", "NodeTree")
+		path = os.path.join(paths.MATERIALS_FILE, "NodeTree")
 		bpy.ops.wm.append(filename=name, directory=path, link=False, autoselect=False)
 
 	return bpy.data.node_groups.get(name)

@@ -7,6 +7,7 @@ from math import floor, pi
 from contextlib import contextmanager
 
 from . import utilities_color
+from . import paths
 from .. import settings
 from ..settings import tt_settings, prefs
 
@@ -129,9 +130,9 @@ class TempMaterials:
 			self.previous[obj] = [slot.material for slot in obj.material_slots]
 
 
-	def load(self, name, filepath):
-		"""Material from an external blend file"""
-		with bpy.data.libraries.load(filepath, link=False) as (_, data_to):
+	def load(self, name):
+		"""Material from the file with the materials of TexTools"""
+		with bpy.data.libraries.load(paths.MATERIALS_FILE, link=False) as (_, data_to):
 			data_to.materials = [name]
 		self.loaded = data_to.materials[0]
 		return self.loaded

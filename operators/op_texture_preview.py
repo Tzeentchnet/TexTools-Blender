@@ -1,4 +1,5 @@
 import bpy
+import os
 
 from .. import settings
 from ..utilities import utilities_bake
@@ -102,7 +103,7 @@ def move_modifier_to_index(obj, modifier_name, index):
 
 def get_override_nodegroup():
 	if bpy.data.node_groups.get('TT-material-override') is None:
-		path = paths.resource_path("materials_3.0.blend", "NodeTree")
+		path = os.path.join(paths.MATERIALS_FILE, "NodeTree")
 		bpy.ops.wm.append(filename='TT-material-override', directory=path, link=False, autoselect=False)
 
 	return bpy.data.node_groups.get('TT-material-override')
