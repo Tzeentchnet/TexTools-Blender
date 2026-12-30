@@ -17,6 +17,7 @@ The commands below are for PowerShell and run from the repository root. They exp
 3. Keep the extension ID `textools`, unless you want a separate extension.
 4. Confirm that everything under `assets/` is needed and may be distributed.
 5. If operators or panels changed, update `docs/manual.md` and its images in `docs/ui/`. The [screenshot scripts](screenshots/README.md) make the images.
+6. Complete the section of the version in [CHANGELOG.md](../CHANGELOG.md), and replace "not released yet" with the date. List what users will notice, and leave out internal changes. Let the links lead to the manual of the new tag, so that they still work after later changes.
 
 ## Run The Tests
 
@@ -89,6 +90,7 @@ Remove-Item Env:TEXTOOLS_TEST_PACKAGE
    ```
 
 3. On GitHub, create a release for the tag and attach `dist/textools-<version>.zip`. This is the file that users install with **Install from Disk**.
+4. Copy the section of the version in `CHANGELOG.md` into the release notes, together with the list of links at its end. Add the steps to install the zip.
 
 Do not edit the contents of the zip. If something is wrong, fix the repository, raise the version, and build again.
 
@@ -96,6 +98,7 @@ Do not edit the contents of the zip. If something is wrong, fix the repository, 
 
 - The version in `blender_manifest.toml` is new and matches the tag.
 - The README and the manual mention the correct Blender version.
+- `CHANGELOG.md` has the changes and the date of the version, and its links lead to the new tag.
 - The operator reference in `docs/manual.md` matches the registered operators.
 - The tests pass on every supported Blender version.
 - The manifest and the zip validate.

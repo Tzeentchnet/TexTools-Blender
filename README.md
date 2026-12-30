@@ -31,6 +31,7 @@ TexTools is tested with Blender 5.0, 5.1, 5.2, and 5.3.
 ## Documentation ##
 
 - [TexTools Manual](docs/manual.md): illustrated steps for all the tools, and an operator reference.
+- [Changelog](CHANGELOG.md): what is new, changed, and fixed in each version.
 - [Distribution](docs/distribution.md): how to build, test, and publish the extension.
 
 ## Extension Layout ##
