@@ -26,6 +26,8 @@ SCENES = {  # Size of the Blender window. None runs without a window.
 	'bake_cage': (1700, 1250),
 	'bake_mode_menu': (1700, 1323),
 	'bake_samples': None,
+	'banner_bake': None,  # For artwork.py
+	'banner_render': None,
 	'color_id': (1500, 1050),
 	'install': (1700, 1250),
 	'layout_panel': (1700, 1323),

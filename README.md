@@ -60,7 +60,7 @@ The root of this repository is also the root of the extension. `blender_manifest
 | `preferences.py`, `properties.py` | The add-on's preferences, and the settings in each scene |
 | `settings.py`, `utilities/` | The state and the functions that the other modules share |
 | `assets/` | The icons, the thumbnails of the bake modes, and `materials.blend` with the materials for baking and the checker maps |
-| `docs/` | The documentation, its images in `docs/ui/`, and the [scripts that make them](docs/screenshots/README.md) |
+| `docs/` | The documentation, its images in `docs/ui/`, the icon and the banner in `docs/images/`, and the [scripts that make them](docs/screenshots/README.md) |
 | `tests/` | The automated tests |
 | `.github/` | The workflows that run the tests and prepare releases on GitHub |
 

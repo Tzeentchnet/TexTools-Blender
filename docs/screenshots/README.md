@@ -1,6 +1,6 @@
 # Screenshots Of The Manual
 
-These scripts make all the images in [docs/ui/](../ui/). They open Blender, use the add-on on objects that they model themselves, capture the window, and then crop and label the captures.
+These scripts make all the images in [docs/ui/](../ui/), and the [icon and the banner](#icon-and-banner) in [docs/images/](../images/). For the manual, they open Blender, use the add-on on objects that they model themselves, capture the window, and then crop and label the captures.
 
 ## Requirements
 
@@ -39,6 +39,18 @@ Look at the new images before you commit them. If a scene fails, the script name
 > [!WARNING]
 > Don't publish the captures in the work folder. The one of the preferences shows the path of the add-on, which can contain your user name. The finished image leaves that part out.
 
+## Icon And Banner
+
+[artwork.py](artwork.py) makes the images that present TexTools on other pages: `icon.png` with 256 × 256 pixels, and `banner.png` with 1920 × 1080. It also needs NumPy: `pip install numpy`
+
+```powershell
+python docs/screenshots/artwork.py --blender "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+```
+
+This takes about a minute, and opens no windows. To make only one of them, add `icon` or `banner`. The icon doesn't need Blender. `--out` and `--work` work as above, and the work folder is `textools-artwork`.
+
+The icon is a cube, unwrapped into a T. For the banner, TexTools bakes the crate of the manual, and Cycles renders it with a different map in each slice. The text is in the function `banner`, and the crate, the lights, and the camera are in [banner_render.py](scenes/banner_render.py).
+
 ## Files
 
 | File | Contents |
@@ -48,6 +60,7 @@ Look at the new images before you commit them. If a scene fails, the script name
 | [scenes/](scenes/) | What to do in Blender and when to capture it, with one file for each topic. |
 | [props.py](props.py) | The objects in the images. Model new ones here too, so that no image depends on someone else's work. |
 | [compose.py](compose.py) | One function for each image, which crops, labels, and combines captures. |
+| [artwork.py](artwork.py) | The command for the icon and the banner. |
 
 ## Change An Image
 
