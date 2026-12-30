@@ -38,19 +38,15 @@ class op(bpy.types.Operator):
 	
 
 	def execute(self, context):
-		color_elements(self, context)
+		obj = bpy.context.active_object
+		with utilities_color.face_selection(obj):
+			color_directions(self, obj)
+		utilities_color.validate_face_colors(obj)
 		return {'FINISHED'}
 
 
 
-def color_elements(self, context):
-	obj = bpy.context.active_object
-	
-	# Setup Edit & Face mode
-	if obj.mode != 'EDIT':
-		bpy.ops.object.mode_set(mode='EDIT')
-	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
-	
+def color_directions(self, obj):
 	# Collect groups
 	bm = bmesh.from_edit_mesh(obj.data)
 
@@ -128,6 +124,3 @@ def color_elements(self, context):
 		bpy.ops.uv.textools_color_assign(index=index_color)
 
 		index_color = (index_color+1) % bpy.context.scene.texToolsSettings.color_ID_count
-
-	bpy.ops.object.mode_set(mode='OBJECT')
-	utilities_color.validate_face_colors(obj)

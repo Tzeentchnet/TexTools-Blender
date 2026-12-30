@@ -25,23 +25,20 @@ class op(bpy.types.Operator):
 
 
 	def execute(self, context):
-		color_elements(self, context)
+		obj = bpy.context.active_object
+		with utilities_color.face_selection(obj):
+			color_elements(obj)
+		utilities_color.validate_face_colors(obj)
 		return {'FINISHED'}
 
 
 
-def color_elements(self, context):
-	obj = bpy.context.active_object
-
-	# Setup Edit & Face mode
-	if obj.mode != 'EDIT':
-		bpy.ops.object.mode_set(mode='EDIT')
-	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
-
+def color_elements(obj):
 	# Collect groups
-	bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
+	bm = bmesh.from_edit_mesh(obj.data)
 
-	faces_indices_processed = dict.fromkeys(bm.faces)	# An ordered set, for the colors to be always assigned the same way
+	# An ordered set, for the colors to be always assigned the same way. Hidden faces can't be selected
+	faces_indices_processed = dict.fromkeys(face for face in bm.faces if not face.hide)
 	groups = []
 	
 	while faces_indices_processed:
@@ -55,7 +52,7 @@ def color_elements(self, context):
 		faces.add(face)
 		for f in faces:
 			del faces_indices_processed[f]
-		groups.append(faces)
+		groups.append([face.index for face in faces])
 
 
 	# Assign color count (caps automatically e.g. max 20)
@@ -70,12 +67,14 @@ def color_elements(self, context):
 		color[2] = pow(color[2], gamma)
 		utilities_color.set_color(i, color)
 
-	# Assign Groups to colors
+	# Assign Groups to colors. The mesh is another one if the new number of colors has removed material slots
+	bm = bmesh.from_edit_mesh(obj.data)
+	bm.faces.ensure_lookup_table()
 	index_color = 0
 	for group in groups:
 		bpy.ops.mesh.select_all(action='DESELECT')
-		for face in group:
-			face.select = True
+		for index in group:
+			bm.faces[index].select = True
 
 		for i in range(index_color+1):
 			if index_color >= len(obj.material_slots):
@@ -88,6 +87,3 @@ def color_elements(self, context):
 		bpy.ops.object.material_slot_assign()
 
 		index_color = (index_color+1) % bpy.context.scene.texToolsSettings.color_ID_count
-
-	bpy.ops.object.mode_set(mode='OBJECT')
-	utilities_color.validate_face_colors(obj)

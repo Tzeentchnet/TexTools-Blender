@@ -18,7 +18,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 ## Interface And Documentation
 
 - [ ] **Use the same name for a button and its tool.** For example, the Zero button is called "Select Degenerate" in search and in the operator panel, and Mirror is called "Symmetry". The [operator reference](docs/manual.md#operator-reference) lists both names.
-- [ ] **Stay in Edit Mode after Convert > From.** Mesh Elements and Directions switch to Object Mode ([#241](https://github.com/franMarz/TexTools-Blender/issues/241)).
 - [ ] **Finish or remove Split Bevel.** Its button only appears in Blender's debug mode, and it has no tests.
 - [ ] **Improve Rectify on uneven islands.** Users report stretched results. One suggestion is to straighten a single face and let Blender's Follow Active Quads do the rest ([#251](https://github.com/franMarz/TexTools-Blender/issues/251)).
 - [ ] **Regroup the UV Layout panel**, and add a Move mode to the align buttons ([#240](https://github.com/franMarz/TexTools-Blender/issues/240), [#242](https://github.com/franMarz/TexTools-Blender/issues/242)).

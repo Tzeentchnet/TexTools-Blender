@@ -63,7 +63,8 @@ class ColorID(TestCase):
 		obj = patches()
 		activate(obj)
 		self.run_op('uv.textools_color_from_elements')
-		self.assertEqual(obj.mode, 'OBJECT')
+		self.assertEqual(obj.mode, 'EDIT')
+		bpy.ops.object.mode_set(mode='OBJECT')
 		slots = [p.material_index for p in obj.data.polygons]
 		self.assertEqual(len(set(slots[:4])), 1)
 		self.assertNotEqual(slots[0], slots[4])
@@ -86,10 +87,66 @@ class ColorID(TestCase):
 		self.assertEqual([p.material_index for p in obj.data.polygons], [0] * 4 + [1] * 4)
 		self.assertEqual(obj.material_slots[0].name, 'TT_color_00')
 
+	def test_from_keeps_mode_and_selection(self):
+		"""Undo in Edit Mode also brings back the materials, but only a Blender with a window has an undo history."""
+		def get_selection():
+			bm = edit_bmesh(obj)
+			return [[e.index for e in elements if e.select] for elements in (bm.verts, bm.edges, bm.faces)], [e.index for e in bm.select_history]
+
+		for name, options in (('elements', {}), ('directions', {'directions': '6'}), ('materials', {})):
+			for assign_mode in ('MATERIALS', 'VERTEXCOLORS'):
+				for select_mode, picked in (('VERT', [1, 0]), ('EDGE', [2]), ('FACE', [5, 3]), ('FACE', [])):
+					with self.subTest(name=name, assign_mode=assign_mode, select_mode=select_mode, picked=picked):
+						reset()
+						tt().color_assign_mode = assign_mode
+						obj = patches()
+						obj.data.materials.append(new_material("own"))
+						activate(obj)
+						bpy.ops.mesh.select_all(action='DESELECT')
+						bpy.ops.mesh.select_mode(type=select_mode)
+						bm = edit_bmesh(obj)
+						elements = {'VERT': bm.verts, 'EDGE': bm.edges, 'FACE': bm.faces}[select_mode]
+						for index in picked:
+							elements[index].select_set(True)
+							bm.select_history.add(elements[index])
+						bm.select_flush_mode()
+						bmesh.update_edit_mesh(obj.data)
+						selection, select_modes = get_selection(), tuple(tool().mesh_select_mode)
+						for mode in ('EDIT', 'OBJECT'):
+							bpy.ops.object.mode_set(mode=mode)
+							self.run_op('uv.textools_color_from_' + name, **options)
+							self.assertEqual((obj.mode, tuple(tool().mesh_select_mode)), (mode, select_modes))
+							bpy.ops.object.mode_set(mode='EDIT')
+							self.assertEqual(get_selection()[0], selection[0])
+							if mode == 'EDIT':
+								self.assertEqual(get_selection(), selection)
+
+	def test_elements_of_hidden_faces(self):
+		"""They don't count as elements of their own."""
+		obj = patches()
+		activate(obj)
+		for face in edit_bmesh(obj).faces[4:]:
+			face.hide_set(True)
+		bmesh.update_edit_mesh(obj.data)
+		self.run_op('uv.textools_color_from_elements')
+		self.assertEqual(tt().color_ID_count, 2)
+		self.assertEqual([f.hide for f in edit_bmesh(obj).faces], [False] * 4 + [True] * 4)
+
+	def test_elements_after_more_colors(self):
+		"""With fewer colors than before, material slots are removed in between."""
+		obj = patches()
+		activate(obj, mode='OBJECT')
+		self.run_op('uv.textools_color_from_directions', directions='6')
+		self.assertEqual(len(obj.material_slots), 6)
+		self.run_op('uv.textools_color_from_elements')
+		self.assertEqual(len(obj.material_slots), 2)
+		self.assertEqual([p.material_index for p in obj.data.polygons], [0] * 4 + [1] * 4)
+
 	def test_convert(self):
 		obj = patches()
 		activate(obj)
 		self.run_op('uv.textools_color_from_elements')
+		bpy.ops.object.mode_set(mode='OBJECT')
 		expected = [tuple(getattr(tt(), f"color_ID_color_{p.material_index}")) for p in obj.data.polygons]
 		self.run_op('uv.textools_color_convert_to_vertex_colors')
 		colors = self.colors(obj)
@@ -153,6 +210,7 @@ class ColorID(TestCase):
 		activate(obj)
 		self.run_op('uv.textools_color_from_elements')
 		self.assertEqual(tt().color_ID_count, 20)
+		bpy.ops.object.mode_set(mode='OBJECT')
 		self.assertEqual(max(p.material_index for p in obj.data.polygons), 19)
 
 

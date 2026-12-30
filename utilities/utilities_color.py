@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 import bpy
 import bmesh
 import numpy as np
@@ -228,6 +230,41 @@ def get_vertex_color(index):
 def set_color(index, color):
 	if index < tt_settings().color_ID_count:
 		setattr(tt_settings(), f"color_ID_color_{index}", color)
+
+
+@contextmanager
+def face_selection(obj):
+	"""Edit Mode with face selection, for tools that select faces themselves. Restores the mode and the selection at the end."""
+	tool_settings = bpy.context.scene.tool_settings
+	previous_mode, select_mode = obj.mode, tuple(tool_settings.mesh_select_mode)
+	bpy.ops.object.mode_set(mode='EDIT')
+
+	def get_elements():
+		bm = bmesh.from_edit_mesh(obj.data)
+		for elements in (bm.verts, bm.edges, bm.faces):
+			elements.ensure_lookup_table()
+			elements.index_update()
+		return bm, {bmesh.types.BMVert: bm.verts, bmesh.types.BMEdge: bm.edges, bmesh.types.BMFace: bm.faces}
+
+	bm, elements_by_type = get_elements()
+	selected = {kind: [element.index for element in elements if element.select] for kind, elements in elements_by_type.items()}
+	history = [(type(element), element.index) for element in bm.select_history]
+	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type='FACE')
+	try:
+		yield
+	finally:
+		bpy.ops.object.mode_set(mode='EDIT')
+		bpy.ops.mesh.select_all(action='DESELECT')
+		tool_settings.mesh_select_mode = select_mode
+		bm, elements_by_type = get_elements()
+		for kind, indices in selected.items():
+			for index in indices:
+				elements_by_type[kind][index].select_set(True)
+		bm.select_flush_mode()
+		for kind, index in history:
+			bm.select_history.add(elements_by_type[kind][index])
+		bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
+		bpy.ops.object.mode_set(mode=previous_mode)
 
 
 def validate_face_colors(obj):
