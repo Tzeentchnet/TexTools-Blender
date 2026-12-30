@@ -23,7 +23,8 @@ import compose  # noqa: E402
 SCENES = {  # Size of the Blender window. None runs without a window.
 	'addon_preferences': (1300, 1323),
 	'bake': (2100, 1180),
-	'bake_mode_menu': (1700, 1250),
+	'bake_cage': (1700, 1250),
+	'bake_mode_menu': (1700, 1323),
 	'bake_samples': None,
 	'color_id': (1500, 1050),
 	'install': (1700, 1250),

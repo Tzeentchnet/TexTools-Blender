@@ -1,19 +1,32 @@
 schema_version = "1.0.0"
 
 id = "textools"
-version = "1.6.3"
+version = "1.7.0"
 name = "TexTools"
-tagline = "Professional UV and Texture tools for Blender"
+tagline = "UV layout, texture baking, texel density, and Color ID tools"
+maintainer = "Tzeentchnet"
 type = "add-on"
 
-maintainer = "renderhjs, franMarz, Sav Martin"
-website = "https://github.com/SavMartin/TexTools-Blender"
+website = "https://github.com/Tzeentchnet/TexTools-Blender"
+tags = ["Bake", "Material", "Mesh", "UV"]
 
 blender_version_min = "5.0.1"
 
 license = [
 	"SPDX:GPL-3.0-or-later",
 ]
+copyright = [
+	"2014 Reslav Hollos",  # UvSquares, see LICENSE.txt
+	"2018 renderhjs",
+	"2019-2023 SavMartin",
+	"2020-2024 franMarz",
+	"2023-2024 Oxicid",
+	"2026 Tzeentchnet",
+]
+
+[permissions]
+files = "Save baked images to disk, and reload images from it"
+clipboard = "Copy and paste Color ID palettes"
 
 [build]
 paths_exclude_pattern = [
@@ -22,10 +35,8 @@ paths_exclude_pattern = [
 	"/dist/",
 	"/docs/",
 	"/tests/",
-	"/todo.md",
+	"/*.md",
+	"!/README.md",
 	"/*.zip",
+	"*.blend[1-9]",
 ]
-
-[permissions]
-files = "Required for baking textures and saving/loading images"
-clipboard = "Required for Color ID palette import and export"

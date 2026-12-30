@@ -11,6 +11,7 @@ def steps():
 	with bpy.context.temp_override(window=window(), area=largest, region=region(largest)):
 		bpy.ops.screen.screen_full_area(use_hide_panels=False)
 	yield 0.4
+	window().screen.show_statusbar = False  # The last options need its space
 	window().screen.areas[0].type = 'PREFERENCES'
 	bpy.context.preferences.active_section = 'ADDONS'
 	bpy.context.window_manager.addon_search = 'textools'

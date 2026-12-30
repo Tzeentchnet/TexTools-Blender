@@ -7,7 +7,7 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 ## Before The Next Release
 
 - [ ] **Test by hand what the automated tests can't.** This means baking on the GPU, and selecting UVs with the mouse before using a tool.
-- [ ] **Decide where users report problems.** The website in the manifest and the "GIT Code" button in the preferences lead to the upstream repository, and issues are turned off in this one.
+- [ ] **Decide where users report problems.** The website in the manifest leads to this repository, but issues are turned off here. The "GIT Code" button in the preferences still leads to the upstream repository. Once there is a place, add its link to the manifest as `support`.
 
 ## Baking
 

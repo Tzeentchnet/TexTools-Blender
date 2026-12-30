@@ -15,7 +15,7 @@ def steps():
 	view_3d(3.6, (0, 0, 0), 25, 24)
 	yield 1
 	r = region(area('UV'), 'UI')
-	click(r.x + r.width // 2 - 20, r.y + r.height - 385)
+	click(r.x + r.width // 2 - 20, r.y + r.height - 550)
 	yield 1.2
 	shot('bake_mode_menu')
 	yield

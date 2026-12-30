@@ -185,7 +185,7 @@ def panel_uv_layout():
 
 @image('panel-baking', 'bake')
 def panel_baking():
-	return numbered_panel('panel_bake', 78, 864, [158, 220, 283, 340, 458, 568, 633, 695, 751, 799, 828])
+	return numbered_panel('panel_bake', 78, 1059, [158, 221, 288, 358, 420, 478, 596, 735, 828, 891, 947, 994, 1023])
 
 
 @image('panel-color-id', 'color_id')
@@ -211,7 +211,7 @@ def install():
 @image('preferences', 'addon_preferences', width=860)
 def preferences():
 	# Starts below the path of the add-on, which contains the name of the user
-	bottom = Image.open(os.path.join(raw_folder, 'addon_preferences.png')).height - 30
+	bottom = Image.open(os.path.join(raw_folder, 'addon_preferences.png')).height
 	return capture('addon_preferences', (254, 432, 1296, bottom))
 
 
@@ -295,17 +295,17 @@ def smooth_by_uv_islands():
 
 @image('bake-setup', 'bake', width=1400, colors=None)
 def bake_setup():
-	return numbered_window('bake_setup', (0, 0, 2100, 1012), [(1712, 190), (836, 466), (764, 582), (764, 236)])
+	return numbered_window('bake_setup', (0, 0, 2100, 1070), [(1712, 190), (836, 592), (1112, 717), (764, 236)])
 
 
 @image('bake-result', 'bake', width=1000, colors=None)
 def bake_result():
-	return capture('bake_result', (0, 40, 1160, 1040))
+	return capture('bake_result', (0, 40, 1160, 1145))
 
 
 @image('bake-modes', 'bake_mode_menu', width=870, colors=None)
 def bake_modes():
-	return capture('bake_mode_menu', (290, 160, 1160, 1064))
+	return capture('bake_mode_menu', (290, 160, 1160, 1316))
 
 
 @image('bake-cage', 'bake_samples', colors=None)
@@ -313,6 +313,23 @@ def bake_cage():
 	return row(
 		(to_width(capture('cage_none'), 420), 'Cage Extrusion 0'),
 		(to_width(capture('mode_normal_tangent'), 420), 'Cage Extrusion 0.03'))
+
+
+@image('bake-show-cage', 'bake_cage', colors=None)
+def bake_show_cage():
+	pictures = objects_in('cage_small', 'cage_auto', 'cage_distance', pad=20)
+	titles = ('Too small', 'After Auto', 'With a Ray Distance')
+	return row(*zip([to_width(picture, 360) for picture in pictures], titles))
+
+
+@image('bake-cage-warning', 'bake_cage')
+def bake_cage_warning():
+	return capture('panel_cage').crop((11, 594, 380, 746))
+
+
+@image('panel-pack-channels', 'bake_cage')
+def panel_pack_channels():
+	return capture('panel_pack').crop((11, 78, 380, 600))
 
 
 @image('bake-samples', 'bake_samples', colors=None)

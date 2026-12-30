@@ -28,12 +28,13 @@ def steps():
 	tt().padding = 8
 	tt().bake_sampling = '1'
 	tt().bake_samples = 16
-	tt().bake_cage_extrusion = 0.03
 	tt().bake_ray_distance = 0.1
 	scene.TT_bake_mode = 'normal_tangent.bip'
 	select(*objects)
 	view_3d(4.6, (0.6, 0, 0), 25, 24)
 	yield 0.8
+	say('extrusion', uv_op('uv.textools_bake_cage_extrusion'), tt().bake_cage_extrusion)
+	yield 0.3
 	yield from view_uv_beside_sidebar(80)
 	shot('bake_setup')
 	yield

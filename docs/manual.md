@@ -284,16 +284,18 @@ TexTools bakes with Cycles. It creates the images, sets up the materials, and re
 | | Control | Use it to |
 | --- | --- | --- |
 | 1 | **Bake** | Start. The number shows how many images you get. |
-| 2 | **AA**, **CS** | Set the anti-aliasing (2x or 4x renders larger and scales down) and the color space. |
-| 3 | **Preview Texture** | Show the image of the UV Editor on the selected low-poly objects. The trash button removes the preview. **Alt+click** removes it from all objects. |
-| 4 | Baked images | Show an image in the UV Editor, save it, or delete it. After saving, the save button becomes a button that opens the file. |
-| 5 | Bake mode | Click the picture to choose what to bake. The options of the mode appear below it. |
-| 6 | **Cage**, **Cage Extrusion**, **Ray Distance**, **Show Cage** | Control how the high poly is projected, and [show it in the 3D View](#show-the-cage-in-the-3d-view). **Auto** sets the extrusion. These appear when a set has a low and a high poly. |
-| 7 | **Lock** | Keep the current bake sets when you select something else. The buttons next to it select all the low-poly, high-poly, cage, or floater objects. |
-| 8 | Bake sets | Show the detected sets and their objects. Click a name to select the set. |
-| 9 | **Force** | Change how sets are formed. See [Bake several objects](#bake-several-objects). |
-| 10 | **Organize** | Rename high-poly objects to match the low-poly objects at the same place. |
-| 11 | **Explode** | Move the sets apart. |
+| 2 | **Image Textures**, **Pack Channels** | Choose between images and [vertex colors](#bake-to-vertex-colors), or [pack several maps](#pack-several-maps-into-one-image) into one image. |
+| 3 | **AA**, **CS** | Set the anti-aliasing (2x or 4x renders larger and scales down) and the color space. |
+| 4 | **Clear Image**, **Auto Save** | Start with an empty image or [keep a part of it](#keep-part-of-an-image), and [save the images](#save-the-images) after each bake. |
+| 5 | **Preview Texture** | Show the image of the UV Editor on the selected low-poly objects. The trash button removes the preview. **Alt+click** removes it from all objects. |
+| 6 | Baked images | Show an image in the UV Editor, save it, or delete it. After saving, the save button becomes a button that opens the file. |
+| 7 | Bake mode | Click the picture to choose what to bake. The options of the mode appear below it. |
+| 8 | **Cage**, **Cage Extrusion**, **Ray Distance**, **Show Cage** | Control how the high poly is projected, and [show it in the 3D View](#show-the-cage-in-the-3d-view). **Auto** sets the extrusion. These appear when a set has a low and a high poly. |
+| 9 | **Lock** | Keep the current bake sets when you select something else. The buttons next to it select all the low-poly, high-poly, cage, or floater objects. |
+| 10 | Bake sets | Show the detected sets and their objects. Click a name to select the set. |
+| 11 | **Force** | Change how sets are formed. See [Bake several objects](#bake-several-objects). |
+| 12 | **Organize** | Rename high-poly objects to match the low-poly objects at the same place. |
+| 13 | **Explode** | Move the sets apart. |
 
 ### Name The Objects
 
@@ -339,18 +341,22 @@ Cage Extrusion has no effect on the sets with cage objects, because their rays s
 
 #### Show The Cage In The 3D View
 
+![A crate with a cage that is too small, with one that fits, and with a ray distance that is too short for the panels](ui/bake-show-cage.png)
+
 Turn on **Show Cage** to find the right values without baking. It shows the cage of the selected sets, and changes along with the options and the objects:
 
 - **Blue** is the cage, where the rays start. The bake finds what is inside it. If a part of the high poly sticks out and has its normal color, the bake misses it. Raise **Cage Extrusion** until the blue surface covers that part.
 - **Red** is where the rays end, so it only appears with a **Ray Distance**. The bake doesn't reach the parts of the high poly that look red. Raise **Ray Distance** until they are blue.
 
-The low poly hides the parts of the high poly that are below its surface. To see them, turn on **Lock** in the Baking panel, and then hide the low poly in the 3D View.
+The low poly hides the parts of the high poly that are below its surface. To see them, turn on **Lock** in the Baking panel, and then hide the low poly in the 3D View, as in the last picture.
 
 If you see gaps between the blue faces, the bake misses the detail along those edges. Turn on **Cage** to close them.
 
 Nothing appears if the **Overlays** of the 3D View are turned off.
 
 #### Fix The Cage Warnings
+
+![The Baking panel with a warning below Cage Extrusion](ui/bake-cage-warning.png)
 
 TexTools checks the cage before each bake, and adds any warnings to the message in the status bar. While **Show Cage** is on, they also appear in the Baking panel, shortly after each change. The bake isn't stopped, so you can ignore them if you like the result.
 
@@ -404,6 +410,8 @@ The panel shows the name of the image that is going to change. To start with new
 - UDIM images can't be kept.
 
 ### Pack Several Maps Into One Image
+
+![The Baking panel with a bake mode for each channel](ui/panel-pack-channels.png)
 
 Game engines often read several masks from the channels of a single image. To make one:
 
