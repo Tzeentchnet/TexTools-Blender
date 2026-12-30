@@ -1,6 +1,6 @@
 # Distribution
 
-This document describes how to build, test, and publish TexTools as a Blender extension zip. Releases are made by hand. An [outline for GitHub Actions](#proposed-github-actions-workflow) is at the end.
+This document describes how to build, test, and publish TexTools as a Blender extension zip. GitHub runs the tests, but releases are made by hand. An [outline for a release workflow](#proposed-release-workflow) is at the end.
 
 TexTools is packaged from the repository root, which contains the extension manifest, `blender_manifest.toml`, and the registration entry point, `__init__.py`. Do not zip a folder by hand. Blender's build command validates the manifest and leaves out the files that don't belong in the package.
 
@@ -28,6 +28,10 @@ blender --background --factory-startup --python tests/run.py
 The command exits with an error if any test fails. Add module names after `--` to run only some of them, for example `-- test_bake test_color`.
 
 Run the tests on every supported Blender version.
+
+GitHub does this for each push and pull request, and shows the results under **Actions**. The workflow, [tests.yml](../.github/workflows/tests.yml), builds the zip, installs it, and tests the installed extension. If the supported versions change, update the list of versions there.
+
+GitHub's computers have no graphics card. The workflow therefore sets the variable `TEXTOOLS_TEST_NO_GPU`, which skips the test that draws the cage in the 3D View. Run the tests on your own computer too before a release.
 
 ## Local Build
 
@@ -104,9 +108,9 @@ Do not edit the contents of the zip. If something is wrong, fix the repository, 
 - The manifest and the zip validate.
 - The zip installs in a clean Blender 5, and the panels appear.
 
-## Proposed GitHub Actions Workflow
+## Proposed Release Workflow
 
-The repository has no workflow yet, so pushing a tag doesn't build or publish anything. To automate the release, add a file such as `.github/workflows/release.yml` that runs the commands from this document. The following outline still needs a step that installs Blender on the runner.
+Pushing a tag doesn't build or publish anything yet. To automate the release, add a file such as `.github/workflows/release.yml` that runs the commands from this document. In the following outline, replace the step "Install Blender 5" with the ones that download and unpack Blender in [tests.yml](../.github/workflows/tests.yml).
 
 ```yaml
 name: Build Extension Release
@@ -129,8 +133,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Blender 5
-        # Use the project's chosen Blender setup action or a cached portable Blender install.
-        # The runner must expose a `blender` command compatible with Blender's extension CLI.
+        # Use the steps from tests.yml
         run: |
           echo "Install Blender 5 here"
 

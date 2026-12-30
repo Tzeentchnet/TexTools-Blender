@@ -1,0 +1,78 @@
+# Builds the extension, installs it, and runs the tests, once for each supported version of Blender.
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push replaces the run of the previous one
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: Blender ${{ matrix.blender }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first one is the minimum in blender_manifest.toml
+        blender: ["5.0.1", "5.1.2", "5.2.2", "5.3.0"]
+    env:
+      VERSION: ${{ matrix.blender }}
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Look for Blender in the cache
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/download
+          key: blender-${{ matrix.blender }}-windows-x64
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/download"
+          cd "$RUNNER_TEMP/download"
+          url="https://download.blender.org/release/Blender${VERSION%.*}"
+          curl --fail --silent --show-error --location --retry 3 \
+            --remote-name "$url/blender-$VERSION-windows-x64.zip" \
+            --remote-name "$url/blender-$VERSION.sha256"
+
+      # Outside of the repository, so that it doesn't get into the package
+      - name: Unpack Blender
+        run: |
+          cd "$RUNNER_TEMP/download"
+          grep -F "blender-$VERSION-windows-x64.zip" "blender-$VERSION.sha256" | sha256sum --check
+          unzip -q "blender-$VERSION-windows-x64.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/blender-$VERSION-windows-x64" >> "$GITHUB_PATH"
+
+      - name: Build the extension
+        run: |
+          mkdir dist
+          blender --command extension build --source-dir . --output-dir dist
+          blender --command extension validate dist/*.zip
+
+      # Blender reports no error if this fails, but then the tests can't find the extension
+      - name: Install the extension
+        run: blender --command extension install-file --repo user_default dist/*.zip
+
+      - name: Run the tests
+        env:
+          TEXTOOLS_TEST_PACKAGE: bl_ext.user_default.textools
+          TEXTOOLS_TEST_NO_GPU: "1"
+        run: blender --background --factory-startup --python-exit-code 1 --python tests/run.py

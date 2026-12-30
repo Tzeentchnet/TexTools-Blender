@@ -1,4 +1,5 @@
 import math
+import os
 import types
 from unittest import mock
 
@@ -703,11 +704,13 @@ class CageDisplay(CageCase):
 
 
 class CagePicture(CageCase):
-	"""The colors in the 3D View. It needs a version of Blender that draws in background mode."""
+	"""The colors in the 3D View. It needs a graphics card, and a version of Blender that draws in background mode."""
 	SIZE = 64
 
 	def setUp(self):
 		super().setUp()
+		if os.environ.get("TEXTOOLS_TEST_NO_GPU"):
+			self.skipTest("TEXTOOLS_TEST_NO_GPU is set")
 		try:
 			gpu.init()
 		except (AttributeError, SystemError, RuntimeError):

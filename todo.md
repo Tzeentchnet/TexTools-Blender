@@ -17,8 +17,8 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Tests And Releases
 
-- [ ] **Run the tests on GitHub** for each push, on every supported Blender version.
-- [ ] **Build releases on GitHub.** The [distribution guide](docs/distribution.md#proposed-github-actions-workflow) has an outline, which still needs a step that installs Blender.
+- [ ] **Check the first test run on GitHub.** So far, the steps of the [workflow](.github/workflows/tests.yml) have only run on a normal computer.
+- [ ] **Build releases on GitHub.** The [distribution guide](docs/distribution.md#proposed-release-workflow) has an outline, and the workflow for the tests has the steps that install Blender.
 - [ ] **Add the missing tests.** Color ID import and export have none.
 - [ ] **Follow up on the pull requests upstream.** Four are open: [#298](https://github.com/franMarz/TexTools-Blender/pull/298) for black vertex colors, [#299](https://github.com/franMarz/TexTools-Blender/pull/299) for Checker Map, [#300](https://github.com/franMarz/TexTools-Blender/pull/300) for the Color ID buttons, and [#301](https://github.com/franMarz/TexTools-Blender/pull/301) for node groups that a bake changes.
 - [ ] **Offer the other fixes to upstream.** The code here also solves [#254](https://github.com/franMarz/TexTools-Blender/issues/254), [#274](https://github.com/franMarz/TexTools-Blender/issues/274), [#288](https://github.com/franMarz/TexTools-Blender/issues/288), and [#289](https://github.com/franMarz/TexTools-Blender/issues/289). Others have opened pull requests for the first three ([#265](https://github.com/franMarz/TexTools-Blender/pull/265), [#275](https://github.com/franMarz/TexTools-Blender/pull/275), [#294](https://github.com/franMarz/TexTools-Blender/pull/294)). It also has what the baking requests [#185](https://github.com/franMarz/TexTools-Blender/issues/185), [#221](https://github.com/franMarz/TexTools-Blender/issues/221), [#238](https://github.com/franMarz/TexTools-Blender/issues/238), [#247](https://github.com/franMarz/TexTools-Blender/issues/247), and [#264](https://github.com/franMarz/TexTools-Blender/issues/264) ask for.
