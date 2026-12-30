@@ -195,7 +195,7 @@ def panel_color_id():
 
 @image('panel-mesh-uv-tools', 'mesh_uv_tools')
 def panel_mesh_uv_tools():
-	return numbered_panel('panel_mesh', 154, 482, [230, 266, 307, 336, 384, 439])
+	return numbered_panel('panel_mesh', 154, 511, [230, 266, 307, 336, 384, 431, 468])
 
 
 @image('menu-uv', 'overview')
@@ -275,6 +275,12 @@ def edge_peel():
 def iron_faces():
 	pictures = (*objects_in('iron_before_3d', top=20), capture('iron_before_uv'), capture('iron_after_uv'))
 	return row(*zip([to_height(picture, 420) for picture in pictures], ('Selected faces', 'Before', 'After')))
+
+
+@image('mark-seams', 'model_tools')
+def mark_seams():
+	pictures = objects_in('seams_faces_before_3d', 'seams_before_3d', 'seams_after_3d', top=20)
+	return row(*zip([to_width(picture, 340) for picture in pictures], ('Selected faces', 'Seams around them', 'Seams at the sharp edges')))
 
 
 @image('texel-density', 'model_tools')

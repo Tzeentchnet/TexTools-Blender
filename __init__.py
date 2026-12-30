@@ -24,6 +24,7 @@ from .operators import op_color_from_elements
 from .operators import op_color_from_materials
 from .operators import op_color_from_directions
 from .operators import op_edge_split_bevel
+from .operators import op_mark_seams
 from .operators import op_color_io_export
 from .operators import op_color_io_import
 from .operators import op_color_select
@@ -1597,6 +1598,7 @@ class UI_PT_Panel_MeshTexture(Panel):
 		row.operator(op_meshtex_pattern.op.bl_idname, text="Create Pattern", icon_value = icon_get("op_meshtex_pattern"))
 
 		col = box.column(align=True)
+		col.operator(op_mark_seams.op.bl_idname, text="Mark Seams", icon = 'EDGE_SEAM')
 		row = col.row(align=True)
 		row.scale_y = 1.5
 		row.operator(op_smoothing_uv_islands.op.bl_idname, text="Smooth by UV Islands", icon_value = icon_get("op_smoothing_uv_islands"))
@@ -1685,6 +1687,7 @@ def menu_VIEW3D_MT_mesh_add(self, context):
 def menu_VIEW3D_MT_uv_map(self, context):
 	layout = self.layout
 	layout.separator()
+	layout.operator(op_mark_seams.op.bl_idname, text="Mark Seams", icon = 'EDGE_SEAM')
 	layout.operator(op_unwrap_edge_peel.op.bl_idname, text="Edge Peel", icon_value = icon_get("op_unwrap_edge_peel"))
 	layout.operator(op_unwrap_faces_iron.op.bl_idname, text="Iron Faces", icon_value = icon_get("op_unwrap_faces_iron"))
 
@@ -1720,6 +1723,7 @@ classes = (
 			op_color_from_materials.op,
 			op_color_from_directions.op,
 			op_edge_split_bevel.op,
+			op_mark_seams.op,
 			op_color_io_export.op,
 			op_color_io_import.op,
 			op_color_select.op,

@@ -1,4 +1,4 @@
-"""Edge Peel, Iron Faces, Smooth by UV Islands, and texel density: the 3D View and the UVs before and after"""
+"""Edge Peel, Iron Faces, Mark Seams, Smooth by UV Islands, and texel density: the 3D View and the UVs before and after"""
 import bpy
 import math
 from mathutils import Vector
@@ -13,6 +13,7 @@ def steps():
 	yield from open_workspace()
 	yield from edge_peel()
 	yield from iron_faces()
+	yield from mark_seams()
 	yield from smooth_by_uv_islands()
 	yield from texel_density()
 
@@ -73,6 +74,27 @@ def iron_faces():
 	update_mesh()
 	uv_op('uv.select_all', action='SELECT')
 	yield from compare('iron', 'uv.textools_unwrap_faces_iron')
+
+
+def mark_seams():
+	clear_scene()
+	crate = props.crate_low()
+	select(crate, mode='EDIT')
+	tool().use_uv_select_sync = True
+	view_3d(2.6, (0, 0, 0), 25, 26)
+	bpy.ops.mesh.select_mode(type='FACE')
+	bpy.ops.mesh.select_all(action='SELECT')
+	bpy.ops.mesh.mark_seam(clear=True)
+	bpy.ops.mesh.select_all(action='DESELECT')
+	bm = edit_bmesh()
+	for face in bm.faces:
+		if face.normal.z > 0.5:
+			face.select_set(True)
+	bm.faces.active = None
+	update_mesh()
+	yield from compare('seams_faces', 'uv.textools_mark_seams')
+	bpy.ops.mesh.select_all(action='DESELECT')  # The seams don't show under the color of the selection
+	yield from compare('seams', 'uv.textools_mark_seams')
 
 
 def smooth_by_uv_islands():

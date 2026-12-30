@@ -2,6 +2,7 @@ import bpy
 import bmesh
 
 from ..utilities import utilities_color
+from ..utilities import utilities_uv
 
 
 
@@ -39,7 +40,7 @@ class op(bpy.types.Operator):
 
 	def execute(self, context):
 		obj = bpy.context.active_object
-		with utilities_color.face_selection(obj):
+		with utilities_uv.mesh_selection('FACE', obj):
 			color_directions(self, obj)
 		utilities_color.validate_face_colors(obj)
 		return {'FINISHED'}

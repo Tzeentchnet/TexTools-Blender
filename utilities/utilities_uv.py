@@ -5,6 +5,7 @@ import mathutils
 import numpy as np
 
 from collections import defaultdict
+from contextlib import contextmanager
 from mathutils import Vector
 from .. import settings
 from . import utilities_ui
@@ -232,6 +233,45 @@ def selection_restore(bm=None, uv_layers=None, restore_seams=False):
 
 	bpy.context.view_layer.update()
 	bpy.ops.object.mode_set(mode=mode)
+
+
+@contextmanager
+def mesh_selection(select_type, *objects):
+	"""Edit Mode with vertex, edge, or face selection, for tools that select parts of the mesh themselves.
+	Restores the mode and the selection at the end. Needs all the objects that are in Edit Mode."""
+	tool_settings = bpy.context.scene.tool_settings
+	previous_mode, select_mode = objects[0].mode, tuple(tool_settings.mesh_select_mode)
+	bpy.ops.object.mode_set(mode='EDIT')
+
+	def get_elements(obj):
+		bm = bmesh.from_edit_mesh(obj.data)
+		for elements in (bm.verts, bm.edges, bm.faces):
+			elements.ensure_lookup_table()
+			elements.index_update()
+		return bm, {bmesh.types.BMVert: bm.verts, bmesh.types.BMEdge: bm.edges, bmesh.types.BMFace: bm.faces}
+
+	selections = []
+	for obj in objects:
+		bm, elements_by_type = get_elements(obj)
+		selected = {kind: [element.index for element in elements if element.select] for kind, elements in elements_by_type.items()}
+		selections.append((obj, selected, [(type(element), element.index) for element in bm.select_history]))
+	bpy.ops.mesh.select_mode(use_extend=False, use_expand=False, type=select_type)
+	try:
+		yield
+	finally:
+		bpy.ops.object.mode_set(mode='EDIT')
+		bpy.ops.mesh.select_all(action='DESELECT')
+		tool_settings.mesh_select_mode = select_mode
+		for obj, selected, history in selections:
+			bm, elements_by_type = get_elements(obj)
+			for kind, indices in selected.items():
+				for index in indices:
+					elements_by_type[kind][index].select_set(True)
+			bm.select_flush_mode()
+			for kind, index in history:
+				bm.select_history.add(elements_by_type[kind][index])
+			bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
+		bpy.ops.object.mode_set(mode=previous_mode)
 
 
 def set_seams(bm, seam_edges):

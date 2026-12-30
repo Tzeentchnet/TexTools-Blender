@@ -48,6 +48,7 @@ If a button is grayed out, one of these conditions is usually missing.
 | Align Edge | The same, with UV Sync Selection off and UV vertex or edge select mode |
 | Straighten | The same, with UV Sync Selection off and UV **edge** select mode |
 | Edge Peel | Mesh Edit Mode with **edge** select mode |
+| Mark Seams | Mesh Edit Mode |
 | Texel density Pick and Apply, Checker Map | A mesh with UVs, in Edit Mode or Object Mode |
 | Baking | One or more selected mesh objects. The low-poly objects need UVs |
 | Trim, Wrap | Object Mode, with the UV Mesh and at least one other mesh selected |
@@ -624,7 +625,8 @@ To get an ID map for your own UVs, bake the **Material ID** or **Element ID** mo
 | 3 | **Wrap** button | Attach other meshes to the UV Mesh. |
 | 4 | **Wrap** slider | Change between the flat shape (1) and the shape of the model (0). |
 | 5 | **Create Pattern** | Create a repeating mesh of hexagons, triangles, diamonds, rectangles, stripes, or bricks. |
-| 6 | **Smooth by UV Islands** | Set sharp edges at the borders of the UV islands. |
+| 6 | **Mark Seams** | Mark seams around the selected faces, or at the sharp edges. |
+| 7 | **Smooth by UV Islands** | Set sharp edges at the borders of the UV islands. |
 
 ### Wrap A Pattern Around A Model
 
@@ -638,6 +640,25 @@ To get an ID map for your own UVs, bake the **Material ID** or **Element ID** mo
 6. Drag the **Wrap** slider to change between the flat and the wrapped shape. It has to be at 1 before you can use the **Wrap** button again.
 
 If you only want to use some of the UVs, enter Edit Mode, select them in the UV Editor, and click **Create UV Mesh**.
+
+### Mark Seams In One Click
+
+Seams tell Blender where to cut the model when it unwraps it. **Mark Seams** needs Edit Mode, and what it does depends on your selection:
+
+- **Some faces selected:** it marks seams around them.
+- **Nothing or everything selected:** it marks seams at the sharp edges. If no edges are marked as sharp, it uses the edges where the faces meet at an angle of 30° or more.
+
+![A crate with some faces selected, with seams around them, and with seams at all the sharp edges](ui/mark-seams.png)
+
+If you only select some edges or a whole part of the model, it looks for sharp edges just there. The seams that you already have stay.
+
+The options appear in the panel at the bottom left of the editor after you click:
+
+| Option | Use it to |
+| --- | --- |
+| **Edges** | Choose the edges yourself: around the selected faces, marked as sharp, or by angle. |
+| **Angle** | Set the smallest angle between two faces. |
+| **Mark Sharp** | Mark the same edges as sharp too, which is a good match for normal maps. |
 
 ### Set Sharp Edges From The UVs
 
@@ -686,7 +707,7 @@ You can also reach many tools without the sidebar.
 | UV Editor: **UV** | Resize, Rectify, Crop, Fill, Unwrap, Relax, Sort, Align, Align Edge, Align World, Centralize, Randomize |
 | UV Editor: **Select** | Similar, Overlap, Zero Area, Flipped, Outline |
 | UV Editor: **Image** | Reload Textures, Checker Map, Preview Texture, and their cleanup |
-| 3D View, Edit Mode: **UV** | Edge Peel, Iron Faces |
+| 3D View, Edit Mode: **UV** | Mark Seams, Edge Peel, Iron Faces |
 | 3D View, Object Mode: **Object** | Checker Map and its cleanup, Create UV Mesh, Smooth by UV Islands |
 | 3D View, Object Mode: context menu | Create UV Mesh, Smooth by UV Islands |
 | 3D View: **Add > Mesh** | Create Pattern |
@@ -886,11 +907,13 @@ Technical notes:
 | --- | --- | --- | --- |
 | Edge Peel | `uv.textools_unwrap_edge_peel` | [op_unwrap_edge_peel.py](../operators/op_unwrap_edge_peel.py) | Unwraps pipe-shaped geometry along the edge loops of the edges selected in the 3D View. |
 | Iron Faces | `uv.textools_unwrap_faces_iron` | [op_unwrap_faces_iron.py](../operators/op_unwrap_faces_iron.py) | Unwraps selected faces into a single UV island. |
+| Mark Seams | `uv.textools_mark_seams` | [op_mark_seams.py](../operators/op_mark_seams.py) | Marks seams around the selected faces, at the edges marked as sharp, or by angle. The `source` option (`BORDER`, `SHARP`, `ANGLE`) follows the selection if it isn't set. The other options are `angle` and `mark_sharp`. |
 | Smooth by UV Islands | `uv.textools_smoothing_uv_islands` | [op_smoothing_uv_islands.py](../operators/op_smoothing_uv_islands.py) | Applies smooth normals and sharp edges to mesh borders defined by UV islands. The `soft_self_border` option avoids sharpening borders where an island borders itself. |
 
 **Related Blender tools**
 
 - Similar: Edge Peel and Iron Faces build on `bpy.ops.uv.unwrap`; TexTools adds seam preparation, island cleanup, and rectification for specific unwrap workflows.
+- Similar: Mark Seams combines `bpy.ops.mesh.region_to_loop` or `bpy.ops.mesh.edges_select_sharp` with `bpy.ops.mesh.mark_seam`; TexTools does it in one step and keeps the selection.
 - Similar: Smooth by UV Islands overlaps with `bpy.ops.uv.seams_from_islands` and `bpy.ops.mesh.faces_shade_smooth`; TexTools automates sharp-edge setup from UV island borders.
 
 ### Support And Internal Operators

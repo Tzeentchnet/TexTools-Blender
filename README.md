@@ -14,7 +14,7 @@ TexTools is a free extension with UV and texture tools for Blender 5.0.1 and lat
   - Set the cage extrusion automatically, see the cage in the 3D View, and get a warning if the bake would miss some detail.
   - Bake new objects into an existing image, and save the images automatically.
 - **Color ID:** Assign ID colors to faces by hand, or from the loose parts, directions, or materials of a mesh. Convert them to a texture or to vertex colors.
-- **Mesh UV tools:** Turn the UVs of a model into a flat mesh, and wrap patterns around the model with it.
+- **Mesh UV tools:** Turn the UVs of a model into a flat mesh, and wrap patterns around the model with it. Mark seams in one click.
 
 TexTools builds on the classic toolset first created for 3ds Max and later brought to Blender. This version is a fork of [franMarz/TexTools-Blender](https://github.com/franMarz/TexTools-Blender). It is packaged as a Blender 5 extension, repairs the tools that stopped working in Blender 5, and adds new baking options.
 
