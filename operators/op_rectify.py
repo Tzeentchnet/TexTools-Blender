@@ -1,7 +1,7 @@
 import bpy
 import bmesh
+import numpy as np
 
-from math import hypot
 from collections import defaultdict
 from ..utilities import utilities_uv
 
@@ -55,400 +55,191 @@ def rectify(self, context, me=None, bm=None, uv_layers=None):
 	# Find selection islands
 	islands = utilities_uv.getSelectionIslands(bm, uv_layers, selected_faces=faces_loops.keys())
 
-	bm.edges.index_update()
-	edge_lengths = [None] * len(bm.edges)
 	for island in islands:
-		main(me, bm, uv_layers, island, faces_loops, edge_lengths=edge_lengths)
+		main(bm, uv_layers, island, faces_loops)
 
 	bmesh.update_edit_mesh(me, loop_triangles=False, destructive=False)
 
 
 
-def main(me, bm, uv_layers, selFacesMix, faces_loops, return_discarded_faces=False, edge_lengths=None):
-	"""edge_lengths: filled with the average length of the edge loops, to reuse it for the next island of the same mesh"""
+def main(bm, uv_layers, island, faces_loops):
+	"""Turn the selected quads into a grid, or align the selected vertices if there is no selected face.
 
-	filteredVerts, selFaces, vertsDict, discarded_faces = ListsOfVerts(bm, uv_layers, selFacesMix, faces_loops)   
-
-	if len(filteredVerts) < 2:
-		if return_discarded_faces:
-			return set()
-		return
-
-	if not selFaces:
-		if discarded_faces:
-			if return_discarded_faces:
-				return discarded_faces
+	Returns the selected faces with more or less than four sides, which stay as they are."""
+	quads, others, line = [], set(), []
+	for face in sorted(island, key=lambda face: face.index):
+		loops = faces_loops[face]
+		if len(loops) < len(face.loops):
+			line.extend(loop[uv_layers] for loop in loops)
+		elif len(loops) == 4:
+			quads.append(face)
 		else:
-			# Line is selected -> align on axis
-			for luv in filteredVerts:
-				x = round(luv.uv.x, precision)
-				y = round(luv.uv.y, precision)
-				if luv not in vertsDict[(x, y)]:
-					vertsDict[(x, y)].append(luv)
+			others.add(face)
 
-			areLinedX = True
-			areLinedY = True
-			allowedError = 0.00001
-			valX = filteredVerts[0].uv.x
-			valY = filteredVerts[0].uv.y
-			for v in filteredVerts:
-				if abs(valX - v.uv.x) > allowedError:
-					areLinedX = False
-				if abs(valY - v.uv.y) > allowedError:
-					areLinedY = False
-			
-			if not (areLinedX or areLinedY):
-				verts = filteredVerts
-				verts.sort(key=lambda x: x.uv[0])	#sort by .x
-				first = verts[0]
-				last = verts[len(verts)-1]
-
-				horizontal = True
-				if ((last.uv.x - first.uv.x) > 0.0009):
-					slope = (last.uv.y - first.uv.y)/(last.uv.x - first.uv.x)
-					if (slope > 1) or (slope <-1):
-						horizontal = False 
-				else:
-					horizontal = False
-				
-				if horizontal == True:
-					#scale to 0 on Y
-					for v in verts:
-						x = round(v.uv.x, precision)
-						y = round(v.uv.y, precision)
-						for luv in vertsDict[(x, y)]:
-							luv.uv.y = first.uv.y
-				else:
-					#scale to 0 on X
-					verts.sort(key=lambda x: x.uv[1])	#sort by .y
-					verts.reverse()	#reverse because y values drop from up to down
-					first = verts[0]
-					last = verts[len(verts)-1]
-
-					for v in verts:
-						x = round(v.uv.x, precision)
-						y = round(v.uv.y, precision)
-						for luv in vertsDict[(x, y)]:
-							luv.uv.x = first.uv.x
-
-	else:
-		# At least one face is selected -> rectify
-		targetFace = bm.faces.active
-		# Active face checks
-		if targetFace not in selFaces:
-			targetFace = selFaces[0]
-		
-		ShapeFace(uv_layers, targetFace, vertsDict)
-		
-		FollowActiveUV(bm, targetFace, selFaces, edge_lengths)
-
-		if return_discarded_faces:
-			return discarded_faces
+	if quads:
+		make_grids(bm, uv_layers, quads)
+	elif not others and len(line) > 1:
+		align_line(line)
+	return others
 
 
 
-def ListsOfVerts(bm, uv_layers, selFacesMix, faces_loops):
-	allEdgeVerts = []
-	filteredVerts = []
-	selFaces = []
-	discarded_faces = set()
+def align_line(verts):
 	vertsDict = defaultdict(list)
-	
-	for f in sorted(selFacesMix, key=lambda face: face.index):
-		isFaceSel = True
-		facesEdgeVerts = [l[uv_layers] for l in faces_loops[f]]
-		if len(faces_loops[f]) < len(f.loops):
-			isFaceSel = False
-		
-		allEdgeVerts.extend(facesEdgeVerts)
-		if isFaceSel:
-			if len(f.verts) != 4:
-				filteredVerts.extend(facesEdgeVerts)
-				discarded_faces.add(f)
-			else: 
-				selFaces.append(f)
-				for luv in facesEdgeVerts:
-					x = round(luv.uv.x, precision)
-					y = round(luv.uv.y, precision)
-					vertsDict[(x, y)].append(luv)
-		else:
-			filteredVerts.extend(facesEdgeVerts)
+	for luv in verts:
+		x = round(luv.uv.x, precision)
+		y = round(luv.uv.y, precision)
+		if luv not in vertsDict[(x, y)]:
+			vertsDict[(x, y)].append(luv)
 
-	if len(filteredVerts) == 0:
-		filteredVerts.extend(allEdgeVerts)
-
-	return filteredVerts, selFaces, vertsDict, discarded_faces
-
-
-
-def ShapeFace(uv_layers, targetFace, vertsDict):
-	corners = []
-	for l in targetFace.loops:
-		luv = l[uv_layers]
-		corners.append(luv)
-	
-	if len(corners) != 4:
-		return
-	
-	firstHighest = corners[0]
-	for c in corners:
-		if c.uv.y > firstHighest.uv.y:
-			firstHighest = c    
-	corners.remove(firstHighest)
-	
-	secondHighest = corners[0]
-	for c in corners:
-		if (c.uv.y > secondHighest.uv.y):
-			secondHighest = c
-	
-	if firstHighest.uv.x < secondHighest.uv.x:
-		leftUp = firstHighest
-		rightUp = secondHighest
-	else:
-		leftUp = secondHighest
-		rightUp = firstHighest
-	corners.remove(secondHighest)
-	
-	firstLowest = corners[0]
-	secondLowest = corners[1]
-	
-	if firstLowest.uv.x < secondLowest.uv.x:
-		leftDown = firstLowest
-		rightDown = secondLowest
-	else:
-		leftDown = secondLowest
-		rightDown = firstLowest
-	
-
-	verts = [leftUp, leftDown, rightDown, rightUp]
-
-	min = float('inf')
-	minV = verts[0]
-	cursors = [utilities_uv.get_cursor_location(area.spaces[0]) for area in bpy.context.screen.areas if area.ui_type == 'UV']
+	areLinedX = True
+	areLinedY = True
+	allowedError = 0.00001
+	valX = verts[0].uv.x
+	valY = verts[0].uv.y
 	for v in verts:
-		for loc in cursors:
-			hyp = hypot(loc.x -v.uv.x, loc.y -v.uv.y)
-			if (hyp < min):
-				min = hyp
-				minV = v
+		if abs(valX - v.uv.x) > allowedError:
+			areLinedX = False
+		if abs(valY - v.uv.y) > allowedError:
+			areLinedY = False
 
-	MakeUvFaceEqualRectangle(vertsDict, leftUp, rightUp, rightDown, leftDown, minV)
+	if not (areLinedX or areLinedY):
+		verts.sort(key=lambda x: x.uv[0])	#sort by .x
+		first = verts[0]
+		last = verts[len(verts)-1]
 
-
-
-def MakeUvFaceEqualRectangle(vertsDict, leftUp, rightUp, rightDown, leftDown, startv):
-	if startv is None: startv = leftUp.uv
-	elif AreVertsQuasiEqual(startv, rightUp): startv = rightUp.uv
-	elif AreVertsQuasiEqual(startv, rightDown): startv = rightDown.uv
-	elif AreVertsQuasiEqual(startv, leftDown): startv = leftDown.uv
-	else: startv = leftUp.uv
-	
-	leftUp = leftUp.uv
-	rightUp = rightUp.uv
-	rightDown = rightDown.uv
-	leftDown = leftDown.uv    
-   
-	if (startv == leftUp): 
-		finalScaleX = hypotVert(leftUp, rightUp)
-		finalScaleY = hypotVert(leftUp, leftDown)
-		currRowX = leftUp.x
-		currRowY = leftUp.y
-	
-	elif (startv == rightUp):
-		finalScaleX = hypotVert(rightUp, leftUp)
-		finalScaleY = hypotVert(rightUp, rightDown)
-		currRowX = rightUp.x - finalScaleX
-		currRowY = rightUp.y
-	   
-	elif (startv == rightDown):
-		finalScaleX = hypotVert(rightDown, leftDown)
-		finalScaleY = hypotVert(rightDown, rightUp)
-		currRowX = rightDown.x - finalScaleX
-		currRowY = rightDown.y + finalScaleY
-		
-	else:
-		finalScaleX = hypotVert(leftDown, rightDown)
-		finalScaleY = hypotVert(leftDown, leftUp)
-		currRowX = leftDown.x
-		currRowY = leftDown.y +finalScaleY
-	
-	#leftUp, rightUp
-	x = round(leftUp.x, precision)
-	y = round(leftUp.y, precision)
-	for v in vertsDict[(x,y)]:
-		v.uv.x = currRowX
-		v.uv.y = currRowY
-  
-	x = round(rightUp.x, precision)
-	y = round(rightUp.y, precision)
-	for v in vertsDict[(x,y)]:
-		v.uv.x = currRowX + finalScaleX
-		v.uv.y = currRowY
-	
-	#rightDown, leftDown
-	x = round(rightDown.x, precision)
-	y = round(rightDown.y, precision)    
-	for v in vertsDict[(x,y)]:
-		v.uv.x = currRowX + finalScaleX
-		v.uv.y = currRowY - finalScaleY
-		
-	x = round(leftDown.x, precision)
-	y = round(leftDown.y, precision)    
-	for v in vertsDict[(x,y)]:
-		v.uv.x = currRowX
-		v.uv.y = currRowY - finalScaleY
-
-
-
-def FollowActiveUV(bm, f_act, faces, edge_lengths=None):
-	uv_act = bm.loops.layers.uv.active
-
-	# our own local walker
-	def walk_face(f):
-		remaining = set(faces)
-		remaining.discard(f)
-		faces_a = [f]
-		faces_b = []
-
-		while faces_a:
-			for f in faces_a:
-				for l in f.loops:
-					l_edge = l.edge
-					if l_edge.is_manifold == True and l_edge.seam == False:
-						l_other = l.link_loop_radial_next
-						f_other = l_other.face
-						if f_other in remaining:
-							yield (f, l, f_other)
-							remaining.remove(f_other)
-							faces_b.append(f_other)
-			# swap
-			faces_a, faces_b = faces_b, faces_a
-			faces_b.clear()
-
-	def walk_edgeloop(l):
-		"""
-		Could make this a generic function
-		"""
-		e_first = l.edge
-		e = None
-		while True:
-			e = l.edge
-			yield e
-
-			# don't step past non-manifold edges
-			if e.is_manifold:
-				# walk around the quad and then onto the next face
-				l = l.link_loop_radial_next
-				if len(l.face.verts) == 4:
-					l = l.link_loop_next.link_loop_next
-					if l.edge is e_first:
-						break
-				else:
-					break
-			else:
-				break
-
-	def extrapolate_uv(fac,
-					   l_a_outer, l_a_inner,
-					   l_b_outer, l_b_inner):
-		l_b_inner[:] = l_a_inner
-		l_b_outer[:] = l_a_inner + ((l_a_inner - l_a_outer) * fac)
-
-	def apply_uv(f_prev, l_prev, f_next):
-		l_a = [None, None, None, None]
-		l_b = [None, None, None, None]
-
-		l_a[0] = l_prev
-		l_a[1] = l_a[0].link_loop_next
-		l_a[2] = l_a[1].link_loop_next
-		l_a[3] = l_a[2].link_loop_next
-
-		#  l_b
-		#  +-----------+
-		#  |(3)        |(2)
-		#  |           |
-		#  |l_next(0)  |(1)
-		#  +-----------+
-		#        ^
-		#  l_a   |
-		#  +-----------+
-		#  |l_prev(0)  |(1)
-		#  |    (f)    |
-		#  |(3)        |(2)
-		#  +-----------+
-		#  copy from this face to the one above.
-
-		# get the other loops
-		l_next = l_prev.link_loop_radial_next
-		if l_next.vert != l_prev.vert:
-			l_b[1] = l_next
-			l_b[0] = l_b[1].link_loop_next
-			l_b[3] = l_b[0].link_loop_next
-			l_b[2] = l_b[3].link_loop_next
+		horizontal = True
+		if ((last.uv.x - first.uv.x) > 0.0009):
+			slope = (last.uv.y - first.uv.y)/(last.uv.x - first.uv.x)
+			if (slope > 1) or (slope <-1):
+				horizontal = False
 		else:
-			l_b[0] = l_next
-			l_b[1] = l_b[0].link_loop_next
-			l_b[2] = l_b[1].link_loop_next
-			l_b[3] = l_b[2].link_loop_next
+			horizontal = False
 
-		l_a_uv = [l[uv_act].uv for l in l_a]
-		l_b_uv = [l[uv_act].uv for l in l_b]
+		if horizontal == True:
+			#scale to 0 on Y
+			for v in verts:
+				x = round(v.uv.x, precision)
+				y = round(v.uv.y, precision)
+				for luv in vertsDict[(x, y)]:
+					luv.uv.y = first.uv.y
+		else:
+			#scale to 0 on X
+			verts.sort(key=lambda x: x.uv[1])	#sort by .y
+			verts.reverse()	#reverse because y values drop from up to down
+			first = verts[0]
+			last = verts[len(verts)-1]
 
-		try:
-			fac = edge_lengths[l_b[2].edge.index][0] / edge_lengths[l_a[1].edge.index][0]
-		except ZeroDivisionError:
-			fac = 1.0
-
-		extrapolate_uv(fac,
-					   l_a_uv[3], l_a_uv[0],
-					   l_b_uv[3], l_b_uv[0])
-
-		extrapolate_uv(fac,
-					   l_a_uv[2], l_a_uv[1],
-					   l_b_uv[2], l_b_uv[1])
-
-
-	# Calculate average length per loop if needed
-	if edge_lengths is None:
-		bm.edges.index_update()
-		edge_lengths = [None]*len(bm.edges)
-
-	for f in faces:
-		# we know its a quad
-		l_quad = f.loops[:] 
-		l_pair_a = (l_quad[0], l_quad[2])
-		l_pair_b = (l_quad[1], l_quad[3])
-
-		for l_pair in (l_pair_a, l_pair_b):
-			if edge_lengths[l_pair[0].edge.index] is None:
-
-				edge_length_store = [-1.0]
-				edge_length_accum = 0.0
-				edge_length_total = 0
-
-				for l in l_pair:
-					if edge_lengths[l.edge.index] is None:
-						for e in walk_edgeloop(l):
-							if edge_lengths[e.index] is None:
-								edge_lengths[e.index] = edge_length_store
-								edge_length_accum += e.calc_length()
-								edge_length_total += 1
-
-				edge_length_store[0] = edge_length_accum / edge_length_total
-
-
-	for f_triple in walk_face(f_act):
-		apply_uv(*f_triple)
+			for v in verts:
+				x = round(v.uv.x, precision)
+				y = round(v.uv.y, precision)
+				for luv in vertsDict[(x, y)]:
+					luv.uv.x = first.uv.x
 
 
 
-def AreVertsQuasiEqual(v1, v2, allowedError = 0.00001):
-	if abs(v1.uv.x -v2.uv.x) < allowedError and abs(v1.uv.y -v2.uv.y) < allowedError:
-		return True
-	return False
+def make_grids(bm, uv_layers, quads):
+	links = get_links(uv_layers, quads)
+	lengths = get_lengths(links)
+	remaining = dict.fromkeys(quads)
+	while remaining:		# More than once if the quads are only connected through other faces
+		start = bm.faces.active if bm.faces.active in remaining else next(iter(remaining))
+		loops, grid, directions = get_grid(start, links, lengths)
+		uvs = np.array([complex(*loop[uv_layers].uv) for loop in loops]).reshape(-1, 4)
+		for loop, uv in zip(loops, fit_grid(grid, directions, uvs).ravel().tolist()):
+			loop[uv_layers].uv = uv.real, uv.imag
+			remaining.pop(loop.face, None)
 
 
 
-def hypotVert(v1, v2):
-	hyp = hypot(v1.x - v2.x, v1.y - v2.y)
-	return hyp
+def get_links(uv_layers, quads):
+	"""For the edge that starts at each corner, find the corner of the next quad that stands for the same edge, or None if the UVs end there"""
+	def is_same_uv(a, b):
+		a, b = a[uv_layers].uv, b[uv_layers].uv
+		return max(abs(a.x - b.x), abs(a.y - b.y)) < utilities_uv.UV_CONNECT_LIMIT
+
+	links = dict.fromkeys(loop for quad in quads for loop in quad.loops)
+	for loop in links:
+		other = loop.link_loop_radial_next
+		if loop.edge.is_manifold and other in links:
+			start, end = other, other.link_loop_next
+			if start.vert != loop.vert:
+				start, end = end, start
+			if is_same_uv(loop, start) and is_same_uv(loop.link_loop_next, end):
+				links[loop] = other
+	return links
+
+
+
+def get_lengths(links):
+	"""For the edge that starts at each corner, get the average length of all the edges next to each other in its row or column"""
+	lengths = {}
+	for first in links:
+		if first in lengths:
+			continue
+		row = {first: None}
+		waiting = [first]
+		while waiting:
+			loop = waiting.pop()
+			for other in (loop.link_loop_next.link_loop_next, links[loop]):
+				if other is not None and other not in row:
+					row[other] = None
+					waiting.append(other)
+		lengths.update(dict.fromkeys(row, sum(loop.edge.calc_length() for loop in row) / len(row)))
+	return lengths
+
+
+
+def get_grid(start, links, lengths):
+	"""Place all the quads that can be reached from the first one next to each other, as rectangles.
+
+	Returns the corners, their positions, and the directions of the edges that start there. The last two are arrays of complex
+	numbers with a row for each quad."""
+	positions, directions = {}, {}
+
+	def place(loop, position, along, across):
+		for direction in (along, across, -along, -across):
+			positions[loop], directions[loop] = position, direction
+			position += direction * lengths[loop]
+			loop = loop.link_loop_next
+
+	place(start.loops[0], 0j, 1 + 0j, 1j)
+	quads = [start]
+	for quad in quads:		# It gets longer on the way
+		for loop in quad.loops:
+			other = links[loop]
+			if other is None or other in positions:
+				continue
+			along, across = directions[loop], directions[loop.link_loop_prev]
+			if other.vert == loop.vert:		# Only if one of the faces is flipped
+				place(other, positions[loop], along, across)
+			else:
+				place(other, positions[loop.link_loop_next], -along, across)
+			quads.append(other.face)
+	return list(positions), *(np.array(list(values.values())).reshape(-1, 4) for values in (positions, directions))
+
+
+
+def fit_grid(grid, directions, uvs):
+	"""Give the grid the size, proportions, position, and direction that the UVs have as a whole, so that no single quad decides about them"""
+	def get_edge_lengths(quads):
+		return np.abs(np.roll(quads, -1, axis=1) - quads)
+
+	def get_areas(quads):
+		return ((quads[:, 2] - quads[:, 0]).conj() * (quads[:, 3] - quads[:, 1])).imag
+
+	# The total length of the edges stays the same in both directions
+	is_horizontal = directions.real != 0
+	width, height = (
+		get_edge_lengths(uvs)[edges].sum() / (get_edge_lengths(grid)[edges].sum() or 1) for edges in (is_horizontal, ~is_horizontal))
+	grid = grid.real * width + 1j * grid.imag * height
+
+	# Mirrored UVs stay mirrored
+	if (get_areas(grid) * get_areas(uvs)).sum() < 0:
+		grid = grid.conj()
+
+	# Turn as little as possible. The small angle makes sure that islands turned by exactly 45 degrees always go the same way.
+	center = uvs.mean()
+	grid = grid - grid.mean()
+	fit = ((uvs - center) * grid.conj()).sum() * complex(1, -0.0001)
+	return center + grid * max((1, 1j, -1, -1j), key=lambda turn: (fit * turn.conjugate()).real)

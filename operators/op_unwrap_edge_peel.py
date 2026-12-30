@@ -118,7 +118,7 @@ def unwrap_edges_pipe(self, context, padding):
 		# Repeat Rectify until the result is not self-overlapping; max 3 iterations
 		while count > 0:
 			if count == 3:
-				unrectified_faces = op_rectify.main(me, bm, uv_layers, island, face_loops, return_discarded_faces=True)
+				unrectified_faces = op_rectify.main(bm, uv_layers, island, face_loops)
 				rectified_faces = sorted(island.difference(unrectified_faces), key=lambda f: f.index)
 				for face in unrectified_faces:
 					face.select_set(False)
@@ -133,7 +133,7 @@ def unwrap_edges_pipe(self, context, padding):
 					face.select_set(True)
 				utilities_uv.set_selected_faces(rectified_faces)
 				bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=padding)
-				op_rectify.main(me, bm, uv_layers, island, face_loops)
+				op_rectify.main(bm, uv_layers, island, face_loops)
 
 			if not rectified_faces:
 				count = 0

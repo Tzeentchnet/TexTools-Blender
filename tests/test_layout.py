@@ -539,6 +539,280 @@ class PartialSelection(TestCase):
 		self.assertEqual(len(islands), 1)
 
 
+class Rectify(TestCase):
+	# A strip that is bent by 130 degrees, with short and long faces
+	angles = 0, 0.1, 0.5, 0.6, 1.2, 1.5, 2.3
+
+	def curve(self, x, y):
+		radius = 0.1 + 0.08 * y
+		return 0.5 + radius * math.cos(self.angles[x]), 0.5 + radius * math.sin(self.angles[x])
+
+	def grid(self, nx, ny, uv, shape=None, flipped=()):
+		"""Quads whose vertices are at uv(x, y) in the UVs, and in the mesh too unless there is a shape(x, y)"""
+		shape = shape or uv
+		row = nx + 1
+		verts = [(*shape(x, y), 0) for y in range(ny + 1) for x in range(row)]
+		faces = [(i, i + 1, i + row + 1, i + row) for y in range(ny) for i in range(y * row, y * row + nx)]
+		faces = [face[::-1] if i in flipped else face for i, face in enumerate(faces)]
+		return new_mesh_object('grid', verts, faces, [uv(i % row, i // row) for face in faces for i in face])
+
+	def rectify(self, obj, faces=None, active=None, cursor=(0, 0)):
+		activate(obj)
+		bm = edit_bmesh(obj)
+		select_uv_faces(obj, range(len(bm.faces)) if faces is None else faces)
+		bm.faces.active = None if active is None else bm.faces[active]
+		area_context('UV')['area'].spaces.active.cursor_location = cursor
+		self.run_op('uv.textools_rectify')
+		return uvs(obj)
+
+	def assertRectangle(self, corners):
+		sides = [b - a for a, b in zip(corners, corners[1:] + corners[:1])]
+		for side in sides:
+			self.assertLess(min(abs(side.x), abs(side.y)), 1e-5, corners)
+			self.assertGreater(side.length, 1e-5, corners)
+		self.assertClose(sides[0], -sides[2], 1e-5)
+		self.assertClose(sides[1], -sides[3], 1e-5)
+		self.assertClose(sides[0].dot(sides[1]), 0, 1e-7)
+
+	def joined_edges(self, obj):
+		bm = edit_bmesh(obj)
+		layer = bm.loops.layers.uv.verify()
+		return {
+			edge.index for edge in bm.edges
+			if all(len({tuple(round(i, 4) for i in loop[layer].uv) for loop in vert.link_loops if edge in loop.face.edges}) == 1 for vert in edge.verts)}
+
+	def test_start_face(self):
+		"""The active face and the 2D cursor don't change the result, and no face decides about the size alone"""
+		before = uvs(self.grid(6, 2, self.curve))
+
+		results = []
+		for active in (None, *range(12)):
+			for cursor in ((0, 0), (1, 0.4)):
+				reset()
+				results.append(self.rectify(self.grid(6, 2, self.curve), active=active, cursor=cursor))
+				self.assertTrue(same_uvs(results[0], results[-1]), (active, cursor))
+		after = results[0]
+		for corners in after:
+			self.assertRectangle(corners)
+
+		for side in (0, 1):
+			sides = [[sum((corners[(i + 1) % 4] - corners[i]).length for i in (side, side + 2)) for corners in faces] for faces in (before, after)]
+			self.assertClose(sum(sides[0]), sum(sides[1]), 1e-4, "different size")
+		center = [sum((uv for corners in faces for uv in corners), Vector((0, 0))) / 48 for faces in (before, after)]
+		self.assertClose(*center)
+
+		# Each column is as wide as it is long in the mesh
+		widths = [(corners[1] - corners[0]).length for corners in after]
+		spans = [b - a for a, b in zip(self.angles, self.angles[1:])]
+		for i, width in enumerate(widths):
+			self.assertClose(width / widths[0], math.sin(spans[i % 6] / 2) / math.sin(spans[0] / 2), 1e-2)
+
+	def test_mirrored_halves(self):
+		"""Both get the same size, although only one of them can have the active face"""
+		obj = self.grid(6, 2, self.curve)
+		mesh = obj.data
+		uv = [tuple(item.vector) for item in mesh.uv_layers.active.uv]
+		verts = [tuple(vert.co) for vert in mesh.vertices]
+		faces = [tuple(polygon.vertices) for polygon in mesh.polygons]
+		mirror = lambda point: (1.2 - point[0], *point[1:])
+		both = (
+			verts + [mirror(co) for co in verts], faces + [tuple(i + len(verts) for i in face) for face in faces],
+			uv + [mirror(co) for co in uv])
+		for active in (None, 0, 7, 20):
+			reset()
+			after = self.rectify(new_mesh_object('both', *both), active=active)
+			for first, second in zip(after[:12], after[12:]):
+				for a, b in zip(first, second):
+					self.assertClose(a, mirror(b), 1e-4, active)
+
+	def test_direction(self):
+		"""Islands turn by 45 degrees at most, and mirrored ones stay mirrored"""
+		for degrees in (0, 30, 60, 100, 200, 310):
+			for mirrored in (1, -1):
+				with self.subTest(degrees=degrees, mirrored=mirrored):
+					reset()
+					angle = math.radians(degrees)
+					obj = patches(origins=((0.5, 0.5),), cells=3, size=0.3, angle=angle, scale=(1, 0.5 * mirrored))
+					after = self.rectify(obj)
+					turn = round(degrees / 90) * math.pi / 2
+					self.assertClose((after[0][1] - after[0][0]).normalized(), (math.cos(turn), math.sin(turn)))
+					self.assertClose((after[0][3] - after[0][0]).normalized(), (-math.sin(turn) * mirrored, math.cos(turn) * mirrored))
+					self.assertClose((after[0][1] - after[0][0]).length, 0.1)
+					self.assertClose((after[0][3] - after[0][0]).length, 0.05)
+
+	def test_diagonal_islands(self):
+		"""At exactly 45 degrees, all the islands turn to the same side"""
+		origins = [(x / 5, y / 5) for x in range(5) for y in range(4)]
+		after = self.rectify(patches(origins=origins, cells=2, size=0.1, angle=math.pi / 4), active=50)
+		directions = {tuple(round(i, 3) + 0.0 for i in (corners[1] - corners[0]).normalized()) for corners in after}
+		self.assertEqual(len(directions), 1)
+
+	def test_clean_grid_stays(self):
+		for angle in (0, math.pi / 2, math.pi):
+			for scale in ((1, 1), (1, 0.2), (-1, 1)):
+				with self.subTest(angle=angle, scale=scale):
+					reset()
+					obj = patches(origins=((0.5, 0.5),), cells=3, size=0.3, angle=angle, scale=scale)
+					before = uvs(obj)
+					self.assertTrue(same_uvs(before, self.rectify(obj, active=4)))
+
+	def test_uv_borders(self):
+		"""The UVs are cut where they were cut before, wherever the seams are"""
+		verts = [(math.cos(i * math.pi / 4), math.sin(i * math.pi / 4), z) for z in (0, 1, 2) for i in range(8)]
+		faces = [(z * 8 + i, z * 8 + (i + 1) % 8, z * 8 + 8 + (i + 1) % 8, z * 8 + 8 + i) for z in (0, 1) for i in range(8)]
+		uv = [
+			(0.1 + x / 10, 0.1 + y / 10 + (x - 4) ** 2 / 200)
+			for z in (0, 1) for i in range(8) for x, y in ((i, z), (i + 1, z), (i + 1, z + 1), (i, z + 1))]
+		for seam in (None, 3):
+			with self.subTest(seam=seam):
+				reset()
+				obj = new_mesh_object('pipe', verts, faces, uv)
+				activate(obj)
+				for edge in edit_bmesh(obj).edges:
+					edge.seam = {vert.index % 8 for vert in edge.verts} == {seam}
+				before = self.joined_edges(obj)
+				after = self.rectify(obj, active=5)
+				for corners in after:
+					self.assertRectangle(corners)
+				self.assertEqual(self.joined_edges(obj), before)
+
+	def test_small_faces(self):
+		"""Faces that are smaller than a thousandth of the UV space"""
+		uv = lambda x, y: (0.5 + 0.0004 * x, 0.5 + 0.0004 * y + 0.00002 * x * x)
+		after = self.rectify(self.grid(5, 3, uv, lambda x, y: (x, y)))
+		for corners in after:
+			self.assertRectangle(corners)
+			self.assertClose((corners[2] - corners[0]).length, 0.0004 * math.sqrt(2), 0.00003)
+
+	def test_uneven_face(self):
+		"""The two highest and the two lowest corners of this face aren't the ends of opposite sides"""
+		obj = new_mesh_object('face', [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3)], [(0.84, 0.22), (0, 0.93), (0.11, 0.43), (0.25, 0.14)])
+		corners = self.rectify(obj)[0]
+		self.assertRectangle(corners)
+		self.assertGreater((corners[1] - corners[0]).cross(corners[2] - corners[1]), 0.1)
+
+	def test_unselected_rows(self):
+		"""Only the selected faces decide about the distances"""
+		uv = lambda x, y: (0.1 + 0.1 * x, 0.1 + 0.1 * y + 0.01 * x * x)
+		shape = lambda x, y: (x if y < 2 else x + 9 * (x // 2), y)
+		obj = self.grid(6, 4, uv, shape)
+		before = uvs(obj)
+		after = self.rectify(obj, faces=range(6))
+		for corners in after[:6]:
+			self.assertRectangle(corners)
+			self.assertClose((corners[1] - corners[0]).length, (after[0][1] - after[0][0]).length, 1e-5)
+		self.assertTrue(same_uvs(before[6:], after[6:]))
+
+	def test_quads_beside_triangle(self):
+		"""Quads on both sides of a triangle become grids, and the triangle stays"""
+		points = [(0.1, 0.1), (0.3, 0.13), (0.3, 0.3), (0.12, 0.3), (0.5, 0.1), (0.7, 0.32), (0.5, 0.5)]
+		faces = [(0, 1, 2, 3), (1, 4, 2), (4, 5, 6, 2)]
+		for active in (None, 0, 2):
+			with self.subTest(active=active):
+				reset()
+				obj = new_mesh_object('faces', [(*point, 0) for point in points], faces, [points[i] for face in faces for i in face])
+				before = uvs(obj)
+				after = self.rectify(obj, active=active)
+				self.assertRectangle(after[0])
+				self.assertRectangle(after[2])
+				self.assertTrue(same_uvs(before[1:2], after[1:2]))
+
+	def test_row_without_size(self):
+		"""A row whose vertices lie on each other in the mesh doesn't take the size from the next rows"""
+		heights = 0, 1, 1, 2, 3
+		uv = lambda x, y: (0.1 + 0.1 * x, 0.1 + 0.1 * y + 0.01 * x * x)
+		after = self.rectify(self.grid(3, 4, uv, lambda x, y: (x, heights[y])))
+		sizes = [round((after[row * 3][3] - after[row * 3][0]).length, 4) for row in range(4)]
+		self.assertEqual(sizes[1], 0)
+		self.assertGreater(sizes[0], 0.05)
+		self.assertEqual(sizes[0], sizes[2])
+		self.assertEqual(sizes[0], sizes[3])
+
+	def test_mesh_without_height(self):
+		"""If all the rows have no size in the mesh, the UVs are still valid"""
+		after = self.rectify(self.grid(3, 2, lambda x, y: (0.1 + 0.1 * x, 0.1 + 0.1 * y), lambda x, y: (x, 0)))
+		self.assertTrue(all(math.isfinite(i) for corners in after for uv in corners for i in uv))
+		self.assertClose((after[0][1] - after[0][0]).length, 0.1)
+
+	def test_faces_around_corner(self):
+		"""Three faces around a vertex can't become a grid: the active one stays connected to its neighbors in the UVs"""
+		points = [(0.5, 0.5), (0.7, 0.5), (0.65, 0.75), (0.4, 0.7), (0.25, 0.55), (0.35, 0.3), (0.6, 0.25)]
+		faces = [(0, 1, 2, 3), (0, 3, 4, 5), (0, 5, 6, 1)]
+		uv = [points[i] for face in faces for i in face]
+		opened = list(uv)
+		opened[7] = 0.33, 0.35		# Between the last two faces, only the end in the middle is connected
+		for name, coordinates, active, expected in (
+				('first', uv, 0, {(0, 1), (0, 2)}), ('second', uv, 1, {(0, 1), (1, 2)}), ('third', uv, 2, {(0, 2), (1, 2)}),
+				('opened, second', opened, 1, {(0, 1), (0, 2)}), ('opened, third', opened, 2, {(0, 1), (0, 2)})):
+			with self.subTest(name):
+				reset()
+				obj = new_mesh_object('corner', [(*point, 0) for point in points], faces, coordinates)
+				self.rectify(obj, active=active)
+				joined = self.joined_edges(obj)
+				self.assertEqual({
+					tuple(sorted(face.index for face in edge.link_faces)) for edge in edit_bmesh(obj).edges
+					if len(edge.link_faces) == 2 and edge.index in joined}, expected)
+
+	def test_other_faces_are_returned(self):
+		"""Edge Peel unwraps the faces that Rectify can't use"""
+		points = [(0.1, 0.1), (0.3, 0.1), (0.3, 0.3), (0.1, 0.3), (0.5, 0.2)]
+		faces = [(0, 1, 2, 3), (1, 4, 2)]
+		obj = new_mesh_object('faces', [(*point, 0) for point in points], faces, [points[i] for face in faces for i in face])
+		activate(obj)
+		bm = edit_bmesh(obj)
+		others = sub('operators.op_rectify').main(bm, bm.loops.layers.uv.verify(), set(bm.faces), {face: list(face.loops) for face in bm.faces})
+		self.assertEqual(others, {bm.faces[1]})
+
+	def test_flipped_normals(self):
+		"""Faces that point the other way are still part of the grid"""
+		results = []
+		for flipped in ((), (0, 3, 8), range(12)):
+			reset()
+			obj = self.grid(6, 2, self.curve, flipped=flipped)
+			after = self.rectify(obj, active=3)
+			results.append([corners[::-1] if i in flipped else corners for i, corners in enumerate(after)])
+		self.assertTrue(same_uvs(results[0], results[1]))
+		self.assertTrue(same_uvs(results[0], results[2]))
+
+	def test_neighbor_at_one_corner(self):
+		"""In the UV Editor, selecting a face also selects the corner of a neighbor that only touches it there"""
+		points = [(0.1, 0.1), (0.3, 0.13), (0.3, 0.3), (0.12, 0.3), (0.5, 0.33), (0.5, 0.5), (0.32, 0.5)]
+		faces = [(0, 1, 2, 3), (2, 4, 5, 6)]
+		obj = new_mesh_object('faces', [(*point, 0) for point in points], faces, [points[i] for face in faces for i in face])
+		activate(obj)
+		tool().uv_select_mode = 'FACE'
+		bm = edit_bmesh(obj)
+		bm.faces[0].uv_select_set(True)
+		bm.faces[1].loops[0].uv_select_vert = True
+		bmesh.update_edit_mesh(obj.data)
+		self.run_op('uv.textools_rectify')
+		self.assertRectangle(uvs(obj)[0])
+
+	def test_vertices(self):
+		"""Without a selected face, the vertices are aligned in the direction they mostly have"""
+		uv = lambda x, y: (0.1 + 0.1 * x + 0.02 * y, 0.1 + 0.1 * y + 0.01 * x)
+		for line, axis in (([(face, corner) for face in range(4) for corner in (0, 1)], 1), ([(face, corner) for face in (0, 4, 8) for corner in (0, 3)], 0)):
+			with self.subTest(axis=axis):
+				reset()
+				obj = self.grid(4, 3, uv)
+				activate(obj)
+				tool().uv_select_mode = 'VERTEX'
+				bm = edit_bmesh(obj)
+				for face, corner in line:
+					bm.faces[face].loops[corner].uv_select_vert = True
+				bmesh.update_edit_mesh(obj.data)
+				before = uvs(obj)
+				self.run_op('uv.textools_rectify')
+				after = uvs(obj)
+				self.assertEqual(len({round(after[face][corner][axis], 5) for face, corner in line}), 1)
+				for i, corners in enumerate(after):
+					for j, corner in enumerate(corners):
+						if (i, j) in line:
+							self.assertClose(corner[1 - axis], before[i][j][1 - axis])
+						else:
+							self.assertClose(corner, before[i][j])
+
+
 class SplitSharpEdges(TestCase):
 	def setUp(self):
 		super().setUp()

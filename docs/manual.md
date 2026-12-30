@@ -197,6 +197,10 @@ A long row can go past the border of the UV area. Use **Crop** to bring it back.
 
 ![A bent strip before and after Rectify](ui/rectify.png)
 
+The grid keeps the size, proportions, and position that the strip has as a whole. It turns as little as possible to become straight. The distances between the lines follow the lengths of the edges in the mesh.
+
+Only faces with four sides become part of the grid. If its lines don't run straight through the mesh, for example where three or five edges meet, some faces can get disconnected or overlap. Rectify starts at the active face, so another active face can give a better result there.
+
 **Straighten** makes one chain of edges straight and lets the rest of the island follow.
 
 1. Turn UV Sync Selection off and choose edge select mode in the UV Editor.
