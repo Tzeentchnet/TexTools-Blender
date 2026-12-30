@@ -186,6 +186,22 @@ class Lifecycle(TestCase):
 			self.assertEqual(tuple(preview.image_size), (32, 32), name)
 			self.assertTrue(any(preview.image_pixels), name)
 
+	def test_no_unused_files(self):
+		root = os.path.dirname(load_addon().__file__)
+		source = ""
+		for folder in (root, os.path.join(root, 'operators'), os.path.join(root, 'utilities')):
+			for name in os.listdir(folder):
+				if name.endswith('.py'):
+					with open(os.path.join(folder, name), encoding='utf-8') as file:
+						source += re.sub(r"(?m)^\s*#.*$", "", file.read())
+		names = set(re.findall(r"[\"']([\w.]+)[\"']", source))
+		icons = sub('utilities.utilities_ui')
+		corners = {f'op_extend_canvas_{corner}_active' for corner in ('TL', 'TR', 'BL', 'BR')}
+		self.assertEqual(set(icons.preview_icons) - names - corners, set())
+		self.assertEqual(set(icons.thumbnail_previews), set(sub('operators.op_bake').modes))
+		resources = os.path.join(root, 'assets', 'resources')
+		self.assertEqual({name for name in os.listdir(resources) if '.' in name} - names, set())
+
 	def test_bake_modes(self):
 		modes = sub('operators.op_bake').modes
 		thumbnails = sub('utilities.utilities_ui').thumbnail_previews

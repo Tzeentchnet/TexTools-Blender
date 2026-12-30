@@ -1,5 +1,4 @@
 import bpy
-import operator
 
 from mathutils import Vector
 from ..utilities import utilities_bake
@@ -33,8 +32,6 @@ def sort_objects(self):
 			objects.append(obj)
 			bounds[obj] = get_bbox(obj)
 
-	print(f"Objects {len(objects)}x")
-
 	# Get smallest side of any bounding box
 	min_side = min(bounds[objects[0]]['size'])
 	avg_side = 0
@@ -51,8 +48,6 @@ def sort_objects(self):
 		self.report({'ERROR_INVALID_INPUT'}, f"There are no {'low' if len(objects_low) == 0 else 'high'} poly objects selected")
 		return
 
-	print(f"Low {len(objects_low)}x, High {len(objects_high)}x")
-
 	pairs_low_high = {}
 
 	objects_left_high = objects_high.copy()
@@ -64,36 +59,27 @@ def sort_objects(self):
 			p = score / avg_side if avg_side else score
 			if 0 <= p <= 0.65:
 				matches[obj_B] = p
-			else:
-				print(f"Not matched: {p} ")
 
-		if len(matches):
-			sorted_matches = sorted(matches.items(), key=operator.itemgetter(1))
-			for i in range(0, len(sorted_matches)):
-				A = obj_A
-				B = sorted_matches[i][0]
-				p = sorted_matches[i][1]
-				print(f"Check: {int(p * 100.0)}%	'{A.name}' = '{B.name}'")
+		if matches:
+			pairs_low_high[obj_A] = min(matches, key=matches.get)
+			objects_left_high.remove(pairs_low_high[obj_A])
 
-			# Remove from list
-			objects_left_high.remove(sorted_matches[0][0])
-			pairs_low_high[obj_A] = sorted_matches[0][0]
-			print("")
-
-	# objects_unsorted = [obj for obj in objects if (obj not in pairs_low_high.values() and obj not in pairs_low_high.keys() )]
-	
 	bpy.ops.object.select_all(action='DESELECT')
-	for obj_A in pairs_low_high:
-		obj_B = pairs_low_high[obj_A]
-		try:
-			obj_B.name = utilities_bake.get_set_name(obj_A)+" high"
+	objects_linked = []
+	for obj_A, obj_B in pairs_low_high.items():
+		if not obj_B.is_editable:
+			objects_linked.append(obj_B)
+			continue
+		obj_B.name = utilities_bake.get_set_name(obj_A)+" high"
+		obj_A.select_set(True)
+		obj_B.select_set(True)
 
-			obj_A.select_set(True)
-			obj_B.select_set(True)
-		except:
-			print("Fail")
-
-	print(f"Matched {len(pairs_low_high)}x")
+	messages = [f"Matched {len(pairs_low_high) - len(objects_linked)} of {len(objects_high)} high poly objects"]
+	if objects_left_high:
+		messages.append(f"Not matched: {', '.join(sorted(obj.name for obj in objects_left_high))}")
+	if objects_linked:
+		messages.append(f"Linked objects can't be renamed: {', '.join(sorted(obj.name for obj in objects_linked))}")
+	self.report({'WARNING' if len(messages) > 1 else 'INFO'}, ". ".join(messages))
 
 
 

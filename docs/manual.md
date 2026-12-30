@@ -545,7 +545,7 @@ If parts of different sets touch, they can leave shadows on each other in AO bak
 
 ![Two touching sets at frame 0 and apart at the last frame](ui/explode.png)
 
-If the names don't match yet, select the objects and click **Match Names**. It compares positions and sizes, and renames each high-poly object to match its low poly. It only recognizes a high poly by a word such as `high` in its name, or by its modifiers.
+If the names don't match yet, select the objects and click **Match Names**. It compares positions and sizes, and renames each high-poly object to match its low poly. It only recognizes a high poly by a word such as `high` in its name, or by its modifiers. A message tells you how many it matched, and names the others. Only the matched objects stay selected.
 
 ### Bake UDIM Tiles
 

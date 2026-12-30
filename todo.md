@@ -25,7 +25,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Code Cleanup
 
-- [ ] **Remove the unused files.** Nothing uses `compositing.blend`, or `ao_legacy.png`, `displacement.png`, and `smoothness.png` in `assets/resources/bake_modes`. They take up 0.6 MB.
 - [ ] **Combine the material files.** `materials.blend`, `materials_2.80.blend`, and `materials_3.0.blend` are all in use, but their names refer to versions that no longer matter.
 - [ ] **Split up [\_\_init\_\_.py](__init__.py).** Preferences, settings, panels, and menus share one file of 1,800 lines.
-- [ ] **Remove the leftover debug output.** About 20 `print` calls write to the console, mostly in Match Names and in the shared baking code.
+- [ ] **Remove the debug mode.** If `bpy.app.debug_value` isn't 0, the panels show a **DEBUG** button and the identifier of the bake mode. The button (`uv.op_debug`) only turns on this same mode and Blender's own display of the mesh indices.

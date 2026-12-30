@@ -3171,6 +3171,46 @@ class BakeSets(TestCase):
 		with self.assertRaisesRegex(RuntimeError, "no high poly"):
 			self.run_op('uv.textools_bake_organize_names')
 
+	def match_names(self, *objects):
+		"""Returns the kind of the message, and the text"""
+		reports = []
+		activate(*objects, mode='OBJECT')
+		operator = types.SimpleNamespace(report=lambda kind, text: reports.append((kind, text)))
+		sub('operators.op_bake_organize_names').op.execute(operator, bpy.context)
+		(kind, text), = reports
+		return *kind, text
+
+	def test_organize_message(self):
+		low, near, nearer, far = full_plane("part low"), full_plane("near high"), full_plane("nearer high"), full_plane("far high")
+		for obj, x in ((near, 0.1), (nearer, 0.05), (far, 10)):
+			obj.location.x = x
+		self.assertEqual(self.match_names(low, near, nearer, far),
+			('WARNING', "Matched 1 of 3 high poly objects. Not matched: far high, near high"))
+		self.assertEqual([obj.name for obj in (low, near, nearer, far)], ["part low", "near high", "part high", "far high"])
+		self.assertEqual(set(bpy.context.selected_objects), {low, nearer})
+		self.assertEqual(self.match_names(low, nearer), ('INFO', "Matched 1 of 1 high poly objects"))
+		self.assertEqual(self.match_names(low, far), ('WARNING', "Matched 0 of 1 high poly objects. Not matched: far high"))
+
+	def test_organize_linked(self):
+		"""Blender can't rename the objects of another file."""
+		import tempfile
+		with tempfile.TemporaryDirectory() as folder:
+			path = os.path.join(folder, "scan.blend")
+			high = full_plane("scan high")
+			bpy.data.libraries.write(path, {high})
+			bpy.data.objects.remove(high)
+			with bpy.data.libraries.load(path, link=True) as (_, linked):
+				linked.objects = ["scan high"]
+			high, = linked.objects
+			self.addCleanup(bpy.data.libraries.remove, high.library)
+			bpy.context.scene.collection.objects.link(high)
+			low, other_low, other = full_plane("part low"), full_plane("other low"), full_plane("detail high")
+			other_low.location.x = other.location.x = 5
+			self.assertEqual(self.match_names(low, high, other_low, other),
+				('WARNING', "Matched 1 of 2 high poly objects. Linked objects can't be renamed: scan high"))
+			self.assertEqual((high.name, other.name), ("scan high", "other high"))
+			self.assertEqual(set(bpy.context.selected_objects), {other_low, other})
+
 	def test_select_set_and_type(self):
 		ub = sub('utilities.utilities_bake')
 		a, b = full_plane("a_low"), full_plane("b_low")

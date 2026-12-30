@@ -98,16 +98,12 @@ def multi_object_loop(func, *args, need_results=False, **kwargs):
 		for ob in unique_selected_obs:
 			bpy.context.view_layer.objects.active = ob
 			bpy.ops.object.mode_set(mode='EDIT', toggle=False)
-			if "ob_num" in kwargs:
-				print("Operating on object " + str(kwargs["ob_num"]))
 			if need_results:
 				result = func(*args, **kwargs)
 				# if result:
 				results.append(result)
 			else:
 				func(*args, **kwargs)
-			if "ob_num" in kwargs:
-				kwargs["ob_num"] += 1
 			bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
 			bpy.ops.object.select_all(action='DESELECT')
 

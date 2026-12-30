@@ -449,8 +449,6 @@ class BakeColors:
 def bake(sets, bake_mode, channel, size, is_single, sampling_scale, warnings, results, is_last):
 	"""Bake a mode, into a channel if there is one. The results aren't used until the last one of several bakes has finished:
 	they have a target for each image name, or a list of them for each mesh with colors."""
-	print(f"Bake '{bake_mode}'" + (f" into {channel}" if channel else ""))
-
 	mode = get_mode(bake_mode)
 	to_colors = ub.is_color_target()
 	names = get_image_names(sets, bake_mode)
@@ -555,8 +553,6 @@ def bake(sets, bake_mode, channel, size, is_single, sampling_scale, warnings, re
 				for obj in bset.objects_low:
 					materials.fill_slots(obj)
 					materials.set_bake_image(obj, target.image)
-
-			print("Bake", bset.name)
 
 			# Bake each low poly object in this set
 			for i, obj_low in enumerate(bset.objects_low):

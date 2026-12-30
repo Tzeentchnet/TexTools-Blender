@@ -35,6 +35,7 @@ It needs Blender 5.0.1 or later, and is tested with 5.0, 5.1, 5.2, and 5.3.
 - **[Rectify][rectify] and [Edge Peel][peel]:** The grid now gets its size, proportions, and direction from all the selected faces, and not from a single one. This no longer stretches uneven islands, but the result can differ from the one in 1.6.3.
 - **[UV Layout panel][layout]:** The tools are in six groups that you can close: Align, Arrange, Unwrap, Shape, Texel Density, and Select.
 - **Names:** Straight is now **Straighten**, Zero is **Zero Area**, Bounds is **Outline**, and Organize is **Match Names**. Undo History shows the names of the buttons. Your shortcuts still work.
+- **Match Names:** A message now tells you how many high-poly objects were matched, and names the others. Before, you could only see the number in Blender's console.
 - **[Color ID][convert]:** **From > Mesh Elements** and **From > Directions** no longer leave Edit Mode, and they keep your selection.
 - **Material ID:** If Color ID is in Vertex Colors mode, this bake mode now uses the colors that you assigned with it.
 - **Help buttons:** They open the manual at the section about their panel, and not the old website.

@@ -527,8 +527,6 @@ def normals_to_vertex_curvature(obj, normals, vertices):
 
 
 def on_select_bake_mode(mode, image_names):
-	print(f"Mode changed {mode}")
-
 	if image_names and image_names[0] in bpy.data.images:
 		image = bpy.data.images[image_names[0]]
 

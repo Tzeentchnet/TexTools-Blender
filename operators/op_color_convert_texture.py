@@ -53,14 +53,6 @@ def pack_texture(self, context):
 	# Maximize pixel size
 	size_pixel = math.floor(size_image_pow/size_square)
 
-	print("{0} colors = {1} x {1} = ({2}pix)  {3} x {3}  | {4} x {4}".format(
-		tt_settings().color_ID_count,
-		size_square,
-		size_pixel,
-		size_image,
-		size_image_pow
-	))
-
 	# Create image
 	image = bpy.data.images.new(name, width=size_image_pow, height=size_image_pow)
 	pixels = [None] * size_image_pow * size_image_pow

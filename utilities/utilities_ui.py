@@ -19,7 +19,6 @@ class op_popup(bpy.types.Operator):
 
 	def execute(self, context):
 		self.report({'INFO'}, self.message)
-		print(self.message)
 		return {'FINISHED'}
 
 	def invoke(self, context, event):
