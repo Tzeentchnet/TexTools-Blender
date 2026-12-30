@@ -1,5 +1,6 @@
 import math
 import types
+from unittest import mock
 
 import gpu
 import numpy as np
@@ -487,6 +488,14 @@ class CageWarnings(CageCase):
 		kind, text = self.run_operator('op_bake_cage_extrusion')
 		self.assertEqual(kind, 'WARNING')
 		self.assertTrue(text.startswith("Cage Extrusion: 0.155. ") and text.endswith("raise Ray Distance"), text)
+
+	def test_button_by_shortcut(self):
+		"""Blender doesn't draw the panel and the 3D View again by itself."""
+		self.select(*self.add_set())
+		drawn = []
+		with mock.patch.object(self.cage, 'redraw', lambda area_type='VIEW_3D': drawn.append((area_type, tt().bake_cage_extrusion > 0.1))):
+			self.run_operator('op_bake_cage_extrusion')
+		self.assertEqual(sorted(drawn), [('IMAGE_EDITOR', True), ('VIEW_3D', True)])
 
 	def test_button_with_cage_objects(self):
 		"""They have no extrusion."""

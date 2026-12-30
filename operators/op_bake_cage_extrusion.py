@@ -27,6 +27,9 @@ class op(bpy.types.Operator):
 			self.report({'ERROR_INVALID_INPUT'}, "Select a low poly and a high poly")
 			return {'CANCELLED'}
 		tt_settings().bake_cage_extrusion = max(utilities_cage.get_extrusion(utilities_cage.get_check(bset)) for bset in sets)
+		# The button draws the panel again, but a shortcut doesn't
+		for area_type in ('IMAGE_EDITOR', 'VIEW_3D'):
+			utilities_cage.redraw(area_type)
 
 		# Problems that no extrusion solves
 		warnings = [text for _, _, text in utilities_cage.get_warnings(sets)]
