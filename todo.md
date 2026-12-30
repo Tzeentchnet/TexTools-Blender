@@ -39,7 +39,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 - [ ] **Remove the checks for old Blender versions.** 21 conditions test for versions before 5.0, which the manifest no longer allows. A few `hasattr` checks and the "Unlock Bevel Shader" section of the preferences are just as outdated.
 - [ ] **Remove the unused files.** Nothing uses `compositing.blend`, or `ao_legacy.png`, `displacement.png`, and `smoothness.png` in `assets/resources/bake_modes`. They take up 0.6 MB.
-- [ ] **Prepare for Blender 6.** The `use_nodes` property of materials is expected to be removed there. The add-on uses it in five places. All of them can go now, because the property has no effect in Blender 5.
 - [ ] **Combine the material files.** `materials.blend`, `materials_2.80.blend`, and `materials_3.0.blend` are all in use, but their names refer to versions that no longer matter.
 - [ ] **Split up [\_\_init\_\_.py](__init__.py).** Preferences, settings, panels, and menus share one file of 1,850 lines.
 - [ ] **Remove the leftover debug output.** About 25 `print` calls write to the console, mostly in Split Bevel and Organize.

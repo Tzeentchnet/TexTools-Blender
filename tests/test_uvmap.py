@@ -64,6 +64,24 @@ class UVMaps(TestCase):
 		self.assertEqual(tuple(tt().size), (512, 128))
 		self.assertEqual(selected_uv_faces(obj), {0})
 
+	def test_active_tile_of_material(self):
+		"""Only the first material counts, but not empty slots."""
+		tt().UDIMs_source = 'OBJECT'
+		tiled = bpy.data.images.new("tiles", 16, 16, tiled=True)
+		tiled.tiles.new(1012)
+		tiled.tiles.active = tiled.tiles.get(1012)
+		materials = {'plain': new_material("plain"), 'tiled': new_material("tiled"), None: None}
+		for image in (bpy.data.images.new("image", 16, 16), tiled):
+			materials['tiled'].node_tree.nodes.new('ShaderNodeTexImage').image = image
+		uv = sub('utilities.utilities_uv')
+		for slots, expected in (((), 1001), (('plain',), 1001), (('tiled',), 1012), ((None, 'tiled'), 1012), (('plain', 'tiled'), 1001)):
+			with self.subTest(slots=slots):
+				obj = patches()
+				for slot in slots:
+					obj.data.materials.append(materials[slot])
+				self.assertEqual(uv.get_UDIM_tile_coords(obj), (expected, 1, 1) if expected == 1012 else (1001, 0, 0))
+				self.assertEqual(uv.get_UDIM_tiles([obj]), {1001, 1012} if 'tiled' in slots else set())
+
 
 class Texel(TestCase):
 	def test_get_and_set(self):

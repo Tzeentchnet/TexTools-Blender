@@ -204,7 +204,6 @@ def create_material(index):
 	name = get_name(index)
 	material = bpy.data.materials.new(name)
 	material.preview_render_type = 'FLAT'
-	material.use_nodes = True 
 	return material
 
 

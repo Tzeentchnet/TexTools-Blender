@@ -141,7 +141,6 @@ class TempMaterials:
 	def load_attribute(self, node_type):
 		"""Material that shows an attribute of the mesh"""
 		self.loaded = bpy.data.materials.new("TT_bake_attribute")
-		self.loaded.use_nodes = True
 		tree = self.loaded.node_tree
 		tree.nodes.clear()
 		emission = tree.nodes.new('ShaderNodeEmission')
@@ -918,7 +917,6 @@ def get_image_material(image):
 		# Incorrect existing material, delete first and create new for cycles
 		bpy.data.materials.remove(bpy.data.materials[image.name], do_unlink=True)
 	material = bpy.data.materials.new(image.name)
-	material.use_nodes = True
 	nodes, links = material.node_tree.nodes, material.node_tree.links
 
 	# Image Node

@@ -257,8 +257,6 @@ def principled(material):
 def new_material(name, **inputs):
 	"""new_material('m', Metallic=0.3) with '_' standing for a space in socket names."""
 	material = bpy.data.materials.new(name)
-	if not material.node_tree:
-		material.use_nodes = True
 	bsdf = principled(material)
 	for key, value in inputs.items():
 		bsdf.inputs[key.replace('_', ' ')].default_value = value
