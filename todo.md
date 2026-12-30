@@ -17,7 +17,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 
 ## Interface And Documentation
 
-- [ ] **Show the new texture size when Get Size runs from a shortcut.** The size changes, but the panel shows the old one until something else redraws it. The eyedropper button works. Auto Cage Extrusion had the same problem, so [its fix](operators/op_bake_cage_extrusion.py) should work here too.
 - [ ] **Open the new manual from the help buttons.** The buttons in the panel headers still open the old help at renderhjs.net. The links are in [\_\_init\_\_.py](__init__.py).
 - [ ] **Use the same name for a button and its tool.** For example, the Zero button is called "Select Degenerate" in search and in the operator panel, and Mirror is called "Symmetry". The [operator reference](docs/manual.md#operator-reference) lists both names.
 - [ ] **Stay in Edit Mode after Convert > From.** Mesh Elements and Directions switch to Object Mode ([#241](https://github.com/franMarz/TexTools-Blender/issues/241)).

@@ -15,6 +15,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from . import utilities_bake
+from . import utilities_ui
 from .. import settings
 from ..settings import tt_settings
 
@@ -445,7 +446,7 @@ def check_pending():
 			get_check(sets.pop(0))
 	except ReferenceError:  # Some objects have been removed in the meantime
 		pass
-	redraw('IMAGE_EDITOR')
+	utilities_ui.redraw('IMAGE_EDITOR')
 	# A change can cancel this at any time
 	if pending and sets:
 		return 0.01
@@ -520,14 +521,6 @@ def draw():
 		gpu.state.depth_mask_set(True)
 		gpu.state.depth_test_set('NONE')
 		gpu.state.blend_set('NONE')
-
-
-def redraw(area_type='VIEW_3D'):
-	"""Blender doesn't draw the 3D View again when a bake setting changes, or the panel after a check"""
-	for window in bpy.context.window_manager.windows:
-		for area in window.screen.areas:
-			if area.type == area_type:
-				area.tag_redraw()
 
 
 def clear():

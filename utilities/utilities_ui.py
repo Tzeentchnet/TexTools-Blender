@@ -57,6 +57,15 @@ def load_previews(folder):
 	return previews
 
 
+def redraw(*area_types):
+	"""Draw these editors again. Blender only does it by itself if data changes or a button is clicked, but not for the settings
+	of the add-on when an operator runs from a shortcut."""
+	for window in bpy.context.window_manager.windows:
+		for area in window.screen.areas:
+			if area.type in area_types:
+				area.tag_redraw()
+
+
 def icon_get(name):
 	return preview_icons[name].icon_id
 

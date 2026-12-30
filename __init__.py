@@ -1266,7 +1266,7 @@ class UI_PT_Panel_Bake(Panel):
 					col.label(text=text, icon='ERROR')
 			col.prop(tt_settings(), "bake_show_cage")
 			if tt_settings().bake_show_cage:
-				utilities_cage.redraw()
+				utilities_ui.redraw('VIEW_3D')
 				utilities_cage.check_later(projected_sets)
 
 		# Display Bake mode properties / parameters

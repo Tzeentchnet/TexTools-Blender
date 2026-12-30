@@ -493,9 +493,10 @@ class CageWarnings(CageCase):
 		"""Blender doesn't draw the panel and the 3D View again by itself."""
 		self.select(*self.add_set())
 		drawn = []
-		with mock.patch.object(self.cage, 'redraw', lambda area_type='VIEW_3D': drawn.append((area_type, tt().bake_cage_extrusion > 0.1))):
+		redraw = lambda *area_types: drawn.append((area_types, tt().bake_cage_extrusion > 0.1))
+		with mock.patch.object(sub('utilities.utilities_ui'), 'redraw', redraw):
 			self.run_operator('op_bake_cage_extrusion')
-		self.assertEqual(sorted(drawn), [('IMAGE_EDITOR', True), ('VIEW_3D', True)])
+		self.assertEqual(drawn, [(('IMAGE_EDITOR', 'VIEW_3D'), True)])
 
 	def test_button_with_cage_objects(self):
 		"""They have no extrusion."""

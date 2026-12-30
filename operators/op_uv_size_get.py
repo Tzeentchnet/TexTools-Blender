@@ -1,6 +1,7 @@
 import bpy
 
 from ..utilities import utilities_texel
+from ..utilities import utilities_ui
 
 
 
@@ -35,3 +36,4 @@ def get_size(self, context):
 
 	bpy.context.scene.texToolsSettings.size[0] = image.size[0]
 	bpy.context.scene.texToolsSettings.size[1] = image.size[1]
+	utilities_ui.redraw('IMAGE_EDITOR')

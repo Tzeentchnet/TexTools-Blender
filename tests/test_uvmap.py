@@ -1,3 +1,5 @@
+from unittest import mock
+
 from harness import *
 
 
@@ -50,8 +52,11 @@ class UVMaps(TestCase):
 		node.image = image
 		obj.data.materials.append(material)
 		activate(obj, mode='OBJECT')
-		self.run_op('uv.textools_uv_size_get')
+		drawn = []	# When it runs from a shortcut, Blender doesn't draw the panel again by itself
+		with mock.patch.object(sub('utilities.utilities_ui'), 'redraw', lambda *area_types: drawn.append((area_types, tuple(tt().size)))):
+			self.run_op('uv.textools_uv_size_get')
 		self.assertEqual(tuple(tt().size), (256, 128))
+		self.assertEqual(drawn, [(('IMAGE_EDITOR',), (256, 128))])
 		activate(obj)
 		select_uv_faces(obj, [0])
 		self.run_op('uv.textools_uv_resize', size_x=512, size_y=128, direction='BL')
