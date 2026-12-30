@@ -58,7 +58,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/download"
           grep -F "blender-$VERSION-windows-x64.zip" "blender-$VERSION.sha256" | sha256sum --check
-          unzip -q "blender-$VERSION-windows-x64.zip" -d "$RUNNER_TEMP"
+          # The one of Windows, because Git Bash has no unzip on GitHub, and its own tar can't open zip files
+          "$SYSTEMROOT/System32/tar.exe" -xf "blender-$VERSION-windows-x64.zip" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/blender-$VERSION-windows-x64" >> "$GITHUB_PATH"
 
       - name: Build the extension
