@@ -11,6 +11,7 @@ from ..utilities import utilities_color
 from ..utilities import paths
 from .. import settings
 from ..utilities import utilities_bake as ub
+from ..utilities import utilities_cage
 
 from ..settings import tt_settings, prefs
 
@@ -146,6 +147,7 @@ class op(bpy.types.Operator):
 			# Disable denoising until it is properly implemented for baking
 			bpy.context.scene.cycles.use_denoising = False
 
+			warnings.extend(text for _, _, text in utilities_cage.get_warnings(sets))
 			results = {}
 			for i, (channel, pass_mode) in enumerate(passes):
 				if len(passes) > 1:

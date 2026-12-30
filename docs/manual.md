@@ -288,7 +288,7 @@ TexTools bakes with Cycles. It creates the images, sets up the materials, and re
 | 3 | **Preview Texture** | Show the image of the UV Editor on the selected low-poly objects. The trash button removes the preview. **Alt+click** removes it from all objects. |
 | 4 | Baked images | Show an image in the UV Editor, save it, or delete it. After saving, the save button becomes a button that opens the file. |
 | 5 | Bake mode | Click the picture to choose what to bake. The options of the mode appear below it. |
-| 6 | **Cage**, **Cage Extrusion**, **Ray Distance**, **Show Cage** | Control how the high poly is projected, and [show it in the 3D View](#show-the-cage-in-the-3d-view). These appear when a set has a low and a high poly. |
+| 6 | **Cage**, **Cage Extrusion**, **Ray Distance**, **Show Cage** | Control how the high poly is projected, and [show it in the 3D View](#show-the-cage-in-the-3d-view). **Auto** sets the extrusion. These appear when a set has a low and a high poly. |
 | 7 | **Lock** | Keep the current bake sets when you select something else. The buttons next to it select all the low-poly, high-poly, cage, or floater objects. |
 | 8 | Bake sets | Show the detected sets and their objects. Click a name to select the set. |
 | 9 | **Force** | Change how sets are formed. See [Bake several objects](#bake-several-objects). |
@@ -316,7 +316,7 @@ Before you begin, place the high-poly and low-poly objects at the same spot, unw
 
 1. Select all the low-poly and high-poly objects. The Baking panel lists the sets.
 2. Click the picture and choose **Tangent Normal**.
-3. Set **Cage Extrusion** to slightly more than the largest distance between the low-poly and high-poly surfaces.
+3. Click **Auto** next to **Cage Extrusion**. It [sets the value](#set-the-cage-extrusion) for you.
 4. Click **Bake**.
 
 Each set gets an image named after the set and the mode, such as `crate_normal_tangent`. A new bake of the same set and mode replaces it, unless you [keep part of it](#keep-part-of-an-image).
@@ -326,6 +326,8 @@ Each set gets an image named after the set and the mode, such as `crate_normal_t
 ### Set The Cage Extrusion
 
 With a **Cage Extrusion** of 0, any detail that sticks out of the low poly is missed, and the edges break up. Raise the value until the bake is clean. If it is too high, the rays hit neighboring parts instead.
+
+Click **Auto** next to the option to set it automatically. TexTools compares the high poly with the low poly, and picks the smallest value with which nothing sticks out of the cage. If you select several sets, they all get the value that the largest one needs. Click it again after you change the objects or the **Cage** option.
 
 ![The same bake with a cage extrusion of 0 and 0.03](ui/bake-cage.png)
 
@@ -347,6 +349,22 @@ The low poly hides the parts of the high poly that are below its surface. To see
 If you see gaps between the blue faces, the bake misses the detail along those edges. Turn on **Cage** to close them.
 
 Nothing appears if the **Overlays** of the 3D View are turned off.
+
+#### Fix The Cage Warnings
+
+TexTools checks the cage before each bake, and adds any warnings to the message in the status bar. While **Show Cage** is on, they also appear in the Baking panel, shortly after each change. The bake isn't stopped, so you can ignore them if you like the result.
+
+| Warning in the panel | What to do |
+| --- | --- |
+| "Too small for crate: 0.12" | Raise **Cage Extrusion** to this value or more, or click **Auto**. |
+| "Too large for crate: 0.2" | Some rays start behind other parts of the low poly, and find those instead. Lower **Cage Extrusion** below this value. If other sets need more, bake this one separately. |
+| "Turn on Cage for crate" | Some detail is in the gaps between the flat faces, or the rays of a narrow groove cross. The **Cage** option solves both. |
+| "crate needs a cage object" | Some parts are so close to each other that every value is either too small or too large. Add a [cage object](#name-the-objects) to the set, or bake these parts as separate sets. |
+| "crate sticks out of its cage" | Make the cage object larger at that place. |
+| "Cage of crate is too large" | The cage object goes through other parts of the low poly. Make it smaller there. |
+| "Too short for crate" | The rays end before they get to the low poly, because **Ray Distance** starts at the cage. Raise it. |
+
+The check compares the objects as you see them in the 3D View. If a modifier has more detail in renders than in the 3D View, set both to the same level first. In high polys with more than 200,000 vertices, it only looks at some of them, so it can miss a detail that has just a few.
 
 ### Save The Images
 
@@ -522,7 +540,7 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | "UDIM Tiles can't share an image" | Turn off **Pack Channels**. Each mode then gets its own image. |
 | "... has a map in the alpha" | The image isn't saved, because that format would spoil it. Use the extension in the message. If the image already has another file, choose **Image > Save As** in the UV Editor. |
 | The number of cage and low-poly objects doesn't match | Add the missing cage, or deselect the cages. |
-| Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. **Show Cage** [shows what the bake misses](#show-the-cage-in-the-3d-view). |
+| Details are missing or edges look broken | Raise **Cage Extrusion**. If only the edges are wrong, turn on **Cage**. **Show Cage** [shows what the bake misses](#show-the-cage-in-the-3d-view), and the [warnings](#fix-the-cage-warnings) tell you what to change. |
 | Parts of other objects appear in the bake | Lower **Cage Extrusion**, set a **Ray Distance**, or use **Explode**. |
 | The normal map looks inverted in another program | Change **Swizzle Coordinates** in the preferences. |
 | "... has UDIM Tiles with 8 bits" | TexTools can't save this image as `.exr`. Save it as `.png`, or set **Image depth** to 32 Bit in the preferences and bake again. |
@@ -766,6 +784,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | --- | --- | --- | --- |
 | Bake | `uv.textools_bake` | [op_bake.py](../operators/op_bake.py) | Bakes selected objects using the active TexTools bake mode, or one mode for each channel, scene bake settings, selected bake sets, and generated output images. |
 | Pack Baked Images | `uv.textools_bake_pack` | [op_bake_pack.py](../operators/op_bake_pack.py) | Copies images that are already baked into the channels of the packed image of each bake set, with the same options as a bake with Pack Channels. |
+| Auto<br>*Auto Cage Extrusion* | `uv.textools_bake_cage_extrusion` | [op_bake_cage_extrusion.py](../operators/op_bake_cage_extrusion.py) | Sets Cage Extrusion to the smallest value with which nothing of the high poly sticks out of the cage, for all the selected bake sets without cage objects. |
 | Organize<br>*Match Names* | `uv.textools_bake_organize_names` | [op_bake_organize_names.py](../operators/op_bake_organize_names.py) | Matches high-poly object names to low-poly objects using bounding boxes. |
 | Explode | `uv.textools_bake_explode` | [op_bake_explode.py](../operators/op_bake_explode.py) | Moves the selected bake sets apart with location keyframes. |
 
@@ -776,6 +795,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 - None: Blender can't bake into a single channel. Pack Channels bakes into a separate image too, and then adds the channel to the packed one, which uses the Channel Packed alpha mode of Blender. With All, it does one bake for each channel, and replaces the image after the last one.
 - None: Blender has no operator that packs images into channels. Pack Baked Images only replaces the bake, and does the rest in the same way as Pack Channels.
 - None: Blender has no display for the cage or for the maximum ray distance. Show Cage calculates both surfaces with the rules of Blender's bake. It has no effect on the result.
+- None: Blender doesn't check the cage, and can't set its extrusion. Auto Cage Extrusion only changes the value of the option.
 - None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers

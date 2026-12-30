@@ -10,6 +10,7 @@ from .utilities import utilities_meshtex
 
 from .operators import op_align
 from .operators import op_bake
+from .operators import op_bake_cage_extrusion
 from .operators import op_bake_explode
 from .operators import op_bake_organize_names
 from .operators import op_bake_pack
@@ -575,19 +576,21 @@ class TexToolsSettings(PropertyGroup):
 		description = "The maximum ray distance for matching points between the active and selected objects. If zero, there is no limit",
 		default = 0.00,
 		min = 0.000,
-		max = 100.00
+		max = 100.00,
+		precision = 3
 	)
 	bake_cage_extrusion : FloatProperty(
 		name = "Cage Extrusion",
 		description = "Cage Extrusion, Inflate the cage object by the specified distance for baking",
 		default = 0.00,
 		min = 0.000,
-		max = 100.00
+		max = 100.00,
+		precision = 3
 	)
 	bake_show_cage : BoolProperty(
 		name = "Show Cage",
 		description = "Show in the 3D View what the bake can find of the high poly. Parts in front of the blue surface stick out of the cage, "
-			"and parts behind the red one are farther than Ray Distance",
+			"and parts behind the red one are farther than Ray Distance. The panel also shows a warning if the cage is too small or too large",
 		default = False
 	)
 	bake_force : EnumProperty(items= 
@@ -1249,12 +1252,22 @@ class UI_PT_Panel_Bake(Panel):
 		if projected_sets:
 			if any(not bset.objects_cage for bset in projected_sets):
 				col.prop(context.scene.render.bake, "use_cage")
-			col.prop(tt_settings(), "bake_cage_extrusion")
+			warnings = utilities_cage.get_warnings(projected_sets, find=False)
+			row = col.split(factor=0.78, align=True)
+			row.prop(tt_settings(), "bake_cage_extrusion")
+			row.operator(op_bake_cage_extrusion.op.bl_idname, text="Auto")
+			for kind, text, _ in warnings:
+				if kind != 'distance':
+					col.label(text=text, icon='ERROR')
 			if settings.bversion >= 2.90:
 				col.prop(tt_settings(), "bake_ray_distance")
+			for kind, text, _ in warnings:
+				if kind == 'distance':
+					col.label(text=text, icon='ERROR')
 			col.prop(tt_settings(), "bake_show_cage")
 			if tt_settings().bake_show_cage:
 				utilities_cage.redraw()
+				utilities_cage.check_later(projected_sets)
 
 		# Display Bake mode properties / parameters
 		for param in dict.fromkeys(param for mode in bake_modes for param in op_bake.modes[mode].params):
@@ -1695,6 +1708,7 @@ classes = (
 			op_bake_explode.op,
 			op_bake_organize_names.op,
 			op_bake_pack.op,
+			op_bake_cage_extrusion.op,
 			op_texture_preview.op,
 			op_texture_preview_cleanup.op,
 			op_color_assign.op,

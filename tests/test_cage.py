@@ -10,6 +10,8 @@ from harness import *
 
 
 class CageCase(TestCase):
+	SIZE = 40
+
 	def setUp(self):
 		super().setUp()
 		self.cage = sub('utilities.utilities_cage')
@@ -35,10 +37,48 @@ class CageCase(TestCase):
 		bpy.context.view_layer.update()
 		return obj
 
+	def bake_pixels(self, low, *high, **options):
+		"""World space positions that the rays of the pixels find, with an alpha"""
+		image = bpy.data.images.new("positions", self.SIZE, self.SIZE, alpha=True, float_buffer=True, is_data=True)
+		image.pixels = [0] * (self.SIZE ** 2 * 4)
+		material = new_material("positions")
+		node = material.node_tree.nodes.new('ShaderNodeTexImage')
+		node.image = image
+		material.node_tree.nodes.active = node
+		low.data.materials.clear()
+		low.data.materials.append(material)
+		activate(low, *high, mode='OBJECT')
+		bpy.context.view_layer.objects.active = low
+		bpy.ops.object.bake(type='POSITION', use_selected_to_active=True, use_clear=False, margin=0, **options)
+		pixels = np.array(image.pixels).reshape(-1, 4)
+		bpy.data.images.remove(image)
+		return pixels
+
+	def ball(self, radius, location, name="thing_high", segments=64):
+		points = [(0, 0, 1), (0, 0, -1)] + [
+			(math.sin(a) * math.cos(b), math.sin(a) * math.sin(b), math.cos(a))
+			for a in (math.tau * i / segments for i in range(1, segments // 2)) for b in (math.tau * j / segments for j in range(segments))]
+		rings = segments // 2 - 2
+		faces = [(0, 2 + j, 2 + (j + 1) % segments) for j in range(segments)]
+		faces += [(1, 2 + rings * segments + (j + 1) % segments, 2 + rings * segments + j) for j in range(segments)]
+		faces += [tuple(2 + r * segments + j % segments for r, j in ((i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1))) for i in range(rings) for k in range(segments)]
+		return self.link(name, [Vector(point) * radius + Vector(location) for point in points], faces)
+
+	def join(self, *objects):
+		activate(*objects, mode='OBJECT')
+		bpy.context.view_layer.objects.active = objects[0]
+		bpy.ops.object.join()
+		bpy.context.view_layer.update()
+		return objects[0]
+
+	def get_set(self, low, *high, cage=(), floating=()):
+		bpy.context.view_layer.update()
+		lists = [list(objects) if isinstance(objects, (list, tuple)) else [objects] for objects in (low, cage, high, floating)]
+		return sub('utilities.utilities_bake').BakeSet("thing", *lists)
+
 
 class CageShape(CageCase):
 	"""The surfaces have to be where the rays of Blender really start and end."""
-	SIZE = 40
 	STEP = 0.02
 
 	def shells(self):
@@ -58,20 +98,7 @@ class CageShape(CageCase):
 		return self.link("shells_high", verts.tolist(), [tuple(i + len(points) * shell for i in face) for shell in range(len(radii)) for face in faces])
 
 	def bake(self, low, high, **options):
-		"""World space positions that the rays of the pixels find"""
-		image = bpy.data.images.new("positions", self.SIZE, self.SIZE, alpha=True, float_buffer=True, is_data=True)
-		image.pixels = [0] * (self.SIZE ** 2 * 4)
-		material = new_material("positions")
-		node = material.node_tree.nodes.new('ShaderNodeTexImage')
-		node.image = image
-		material.node_tree.nodes.active = node
-		low.data.materials.clear()
-		low.data.materials.append(material)
-		activate(low, high, mode='OBJECT')
-		bpy.context.view_layer.objects.active = low
-		bpy.ops.object.bake(type='POSITION', use_selected_to_active=True, use_clear=False, margin=0, **options)
-		pixels = np.array(image.pixels).reshape(-1, 4)
-		bpy.data.images.remove(image)
+		pixels = self.bake_pixels(low, high, **options)
 		return pixels[pixels[:, 3] > 0][:, :3]
 
 	def check(self, low, extrusion=0.25, use_cage=False, cage=None):
@@ -193,6 +220,378 @@ class CageShape(CageCase):
 		expected = self.cage.get_cage(low, None, True, 0.1, 0)[0][0]
 		bpy.ops.object.mode_set(mode='EDIT')
 		self.assertClose(self.cage.get_cage(low, None, True, 0.1, 0)[0][0].ravel(), expected.ravel(), 1e-6)
+
+
+class CageSize(CageCase):
+	"""The size that the cage needs, compared with what real bakes find"""
+	SIZE = 128
+
+	def check(self, *args, use_cage=True, **options):
+		return self.cage.check_set(self.get_set(*args, **options), use_cage)
+
+	def count_changes(self, low, high, first, second, use_cage=True):
+		"""Pixels that find something else with another extrusion. At the edges of the low poly, small changes are normal."""
+		pixels = [self.bake_pixels(low, *high, use_cage=use_cage, cage_extrusion=extrusion) for extrusion in (first, second)]
+		found = (pixels[0][:, 3] > 0) & (pixels[1][:, 3] > 0)
+		return int((np.linalg.norm(pixels[0] - pixels[1], axis=1)[found] > 0.1 * abs(low.scale.x)).sum())
+
+	def test_needed(self):
+		"""Slightly more is enough, and with slightly less some detail is missing."""
+		turned = Matrix.LocRotScale((3, 1, 2), Euler((0.3, 0.2, 0.5)), (0.5, -0.5, 0.5))
+		for name, use_cage, smooth, matrix, expected in (
+				('flat', False, False, None, 0.15), ('cage', True, False, None, None), ('smooth', False, True, None, None),
+				('smaller and mirrored', False, False, turned, 0.15), ('smaller and mirrored cage', True, False, turned, None)):
+			with self.subTest(name=name):
+				self.setUp()
+				low, high = self.cube(size=2, smooth=smooth), self.cube("thing_high", 2)
+				bump = self.ball(0.15, (1, 0.2, 0.1))
+				for obj in (low, high, bump):
+					obj.matrix_world = (matrix or Matrix()) @ obj.matrix_world
+				result = self.check(low, high, bump, use_cage=use_cage)
+				if expected:
+					self.assertAlmostEqual(result.needed, expected, 3)
+				self.assertEqual((result.limit, result.needs_option), (math.inf, False))
+				for factor, is_enough in ((1.02, True), (0.9, False)):
+					changes = self.count_changes(low, (high, bump), result.needed * factor, result.needed * 1.3, use_cage)
+					self.assertEqual(changes == 0, is_enough, (factor, changes))
+				self.assertGreater(self.cage.get_extrusion(result), result.needed * 1.01)
+				self.assertLess(self.cage.get_extrusion(result), result.needed * 1.05)
+
+	def test_corner(self):
+		"""There, the cage grows the most slowly away from the faces."""
+		low, high, bump = self.cube(size=2), self.cube("thing_high", 2), self.ball(0.1, (1, 0.85, 0.85))
+		result = self.check(low, high, bump)
+		self.assertTrue(0.13 < result.needed < 0.1 * math.sqrt(3), result)
+		self.assertEqual(self.count_changes(low, (high, bump), result.needed * 1.02, result.needed * 1.3), 0)
+		self.assertGreater(self.count_changes(low, (high, bump), result.needed * 0.7, result.needed * 1.3), 0)
+
+	def test_uneven_faces(self):
+		"""The high poly can be between its vertices, or behind faces with very different normals."""
+		low, high = self.cube(size=2), self.cube("thing_high", 2.2)
+		result = self.check(low, high)
+		self.assertEqual(self.count_changes(low, [high], result.needed * 1.02, result.needed * 1.3), 0)
+		self.assertGreater(self.count_changes(low, [high], result.needed * 0.9, result.needed * 1.3), 10)
+		self.assertAlmostEqual(result.needed, 0.1 * math.sqrt(3), delta=0.012)
+
+		self.setUp()
+		verts = [(x, y, -0.3 if (x, y) == (0, 0) else 0) for x in (-1, 0, 1) for y in (-1, 0, 1)]
+		hollow = self.link("thing_low", verts, [(i, i + 3, i + 4, i + 1) for i in (0, 1, 3, 4)])
+		high = self.link("thing_high", [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [(0, 1, 2, 3)])
+		self.assertAlmostEqual(self.check(hollow, high).needed, 0.3, delta=0.02)
+
+	def test_other_parts(self):
+		"""The rays must not start inside of the part on the other side of a gap."""
+		def make():
+			self.setUp()
+			parts = [[self.cube(name, matrix=Matrix.Translation((x, 0, 0))) for x in (-0.6, 0.6)] for name in ("thing_low", "thing_high")]
+			return parts
+		for joined in (True, False):
+			with self.subTest(joined=joined):
+				lows, highs = make()
+				if joined:
+					lows = [self.join(*lows)]
+				result = self.check(lows, *highs)
+				self.assertAlmostEqual(result.limit, 0.2, delta=0.015)
+				for low in lows:
+					self.assertEqual(self.count_changes(low, highs, 0.05, 0.19), 0)
+					self.assertGreater(self.count_changes(low, highs, 0.05, 0.24), 20)
+
+		# The bump is closer to the part on the other side
+		lows, highs = make()
+		result = self.check(lows, *highs, self.ball(0.15, (-0.1, 0.1, 0.1)))
+		self.assertAlmostEqual(result.needed, 0.15, delta=0.005)
+		self.assertGreater(result.limit, result.needed)
+		# It has no room
+		self.assertLess(self.check(lows, *highs, self.ball(0.3, (-0.1, 0, 0))).limit, 0.22)
+
+	def test_hidden_places(self):
+		"""Inside of another part, it makes no difference what the rays find."""
+		def make(name):
+			return self.join(self.cube(name, 2), self.cube(name, 0.8, matrix=Matrix.Translation((0, 0, 0.65))))
+		result = self.check(make("thing_low"), make("thing_high"), self.ball(0.2, (1, 0, 0)))
+		self.assertGreater(result.needed, 0.19)
+		self.assertEqual(result.limit, math.inf)
+
+	def test_cage_option(self):
+		"""It's needed when something is between the flat faces of the cage, or when they get too close to each other."""
+		groove = [(x, y, z) for y in (-1, 1) for x, z in ((-2, 1), (-0.2, 1), (0, 0), (0.2, 1), (2, 1))]
+		faces = [(i, i + 1, i + 6, i + 5) for i in range(4)]
+		for name, use_cage, smooth, expected in (
+				('flat', False, False, True), ('cage', True, False, False), ('smooth', False, True, False)):
+			with self.subTest(name=name):
+				self.setUp()
+				self.assertEqual(self.check(self.cube(smooth=smooth), self.cube("thing_high", 1.1), use_cage=use_cage).needs_option, expected)
+				self.assertFalse(self.check(self.cube(smooth=smooth), self.ball(0.55, (0, 0, 0)), use_cage=use_cage).needs_option)
+				lows = [self.link(name, groove, faces) for name in ("thing_low", "thing_high")]
+				lows[0].data.polygons.foreach_set('use_smooth', [smooth] * 4)
+				lows[0].data.update()
+				self.assertEqual(self.check(*lows, self.ball(0.1, (1.3, 0, 1)), use_cage=use_cage).needs_option, expected)
+
+	def test_same_surface(self):
+		"""Rays that start exactly on the high poly can miss it, and any distance is enough."""
+		low, high = self.cube(size=2), self.cube("thing_high", 2)
+		result = self.check(low, high)
+		self.assertTrue(0 < result.needed < 1e-4)
+		self.assertTrue(1e-4 < self.cage.get_extrusion(result) < 0.01)
+		self.assertEqual(self.count_changes(low, [high], result.needed, 0.01), 0)
+		self.assertEqual(self.check(low, self.cube("thing_high", 1.9)).needed, 0)
+
+	def test_outside_of_the_low_poly(self):
+		"""No ray goes to what is behind an open mesh, or next to it."""
+		plane = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+		low = self.link("thing_low", plane, [(0, 1, 2, 3)])
+		result = self.check(low, self.ball(0.2, (3, 0, 0.5)), self.ball(0.2, (0, 0, -0.6)), self.ball(0.1, (0, 0, 0)))
+		self.assertAlmostEqual(result.needed, 0.1, 3)
+
+	def test_cage_objects(self):
+		low, high = self.cube(size=2), self.ball(0.2, (1, 0, 0))
+		small, large = self.cube("thing_cage", 2.2), self.cube("thing_cage", 2.6)
+		self.assertGreater(self.check(low, high, cage=small).needed, 1)
+		self.assertEqual(self.check(low, high, cage=large)[:3], (0, math.inf, False))
+		# Blender doesn't bake with it
+		large.modifiers.new("m", 'SUBSURF')
+		self.assertEqual(self.check(low, high, cage=large)[:3], (0, math.inf, False))
+
+		# The other part is in the middle of the way
+		lows = [self.cube(matrix=Matrix.Translation((x, 0, 0))) for x in (-0.6, 0.6)]
+		cages = [self.cube("thing_cage", 1.8, matrix=Matrix.Translation((x, 0, 0))) for x in (-0.6, 0.6)]
+		self.assertAlmostEqual(self.check(lows, self.cube("thing_high", 0.5), cage=cages).limit, 0.5, delta=0.05)
+		# Some points are closer to the outside of the wrong cage, whatever the order of the objects is
+		highs = [self.cube("thing_high", 1.1, matrix=low.matrix_world) for low in lows]
+		for options in ((lows, *highs), (lows, highs[0]), (lows, highs[1])):
+			self.assertEqual(self.check(*options, cage=cages).needed, 0)
+		cages[1].scale *= 0.6
+		self.assertEqual(self.check(lows, highs[0], cage=cages).needed, 0)
+		self.assertGreater(self.check(lows, highs[1], cage=cages).needed, 1)
+
+	def test_all_objects_count(self):
+		low, high = self.cube(size=2), self.cube("thing_high", 2)
+		self.assertAlmostEqual(self.check(low, high, floating=[self.ball(0.1, (1, 0, 0.3), "thing_float")], use_cage=False).needed, 0.1, 3)
+		modifier = high.modifiers.new("m", 'SOLIDIFY')
+		modifier.offset, modifier.thickness, modifier.use_even_offset = 1, 0.3, True
+		self.assertAlmostEqual(self.check(low, high, use_cage=False).needed, 0.3, 2)
+
+	def test_dense_high_poly(self):
+		self.addCleanup(setattr, self.cage, 'max_points', self.cage.max_points)
+		self.cage.max_points = 3000
+		low, high = self.cube(size=2), self.ball(0.2, (1, 0, 0), segments=256)
+		self.assertEqual(len(self.cage.read_points([high])[0]) <= 3000, True)
+		self.assertAlmostEqual(self.check(low, high, use_cage=False).needed, 0.2, delta=0.003)
+
+	def test_empty_meshes(self):
+		empty = self.link("thing_empty", [(0, 0, 2)], [])
+		for low, high in ((self.cube(), empty), (empty, self.cube("thing_high")), (empty, empty)):
+			self.assertEqual(self.check(low, high)[:3], (0, math.inf, False))
+		# Points without faces can't be baked
+		self.assertLess(self.check(self.cube(), self.cube("thing_high"), empty).needed, 1e-4)
+
+
+class CageWarnings(CageCase):
+	"""What the panel and the bake tell about the size of the cage, and the button that sets it"""
+
+	def run_operator(self, name):
+		"""Returns the kind of the message, and the text"""
+		reports = []
+		operator = types.SimpleNamespace(report=lambda kind, text: reports.append((kind, text)))
+		self.assertEqual(sub(f'operators.{name}').op.execute(operator, bpy.context), {'FINISHED'})
+		(kind, text), = reports
+		return *kind, text
+
+	def add_set(self, name="thing", bump=0.15, x=0, scale=1):
+		"""Cube with a bump that sticks out"""
+		matrix = Matrix.Translation((x, 0, 0)) @ Matrix.Scale(scale, 4)
+		low, high = self.cube(f"{name}_low", 2, matrix=matrix), self.cube(f"{name}_high", 2, matrix=matrix)
+		detail = self.ball(bump * scale, (x + scale, 0, 0), f"{name}_high")
+		return low, high, detail
+
+	def select(self, *objects):
+		activate(*objects, mode='OBJECT')
+		bpy.context.view_layer.update()
+		sub('settings').sets = sub('utilities.utilities_bake').get_bake_sets()
+		return sub('settings').sets
+
+	def get_kinds(self, sets, **options):
+		return [kind for kind, _, _ in self.cage.get_warnings(sets, **options)]
+
+	def test_kinds(self):
+		sets = self.select(*self.add_set())
+		for extrusion, distance, expected in (
+				(0, 0, ['small']), (0.14, 0, ['small']), (0.16, 0, []), (5, 0, []), (0.16, 0.1, ['distance']), (0.16, 0.2, [])):
+			with self.subTest(extrusion=extrusion, distance=distance):
+				tt().bake_cage_extrusion = extrusion
+				tt().bake_ray_distance = distance
+				self.assertEqual(self.get_kinds(sets), expected)
+		tt().bake_cage_extrusion = 0
+		tt().bake_ray_distance = 0
+		(_, short, text), = self.cage.get_warnings(sets)
+		self.assertEqual(short, "Too small for thing: 0.155")
+		self.assertIn("'thing' is too small: set Cage Extrusion to 0.155 or more", text)
+
+		# The other side of a gap of 0.2
+		def add_wall(name):
+			return self.cube(name, 2, matrix=Matrix.Translation((2.2, 0, 0)))
+		for bump, extrusion, expected in ((0.05, 0.1, []), (0.05, 0.3, ['large']), (0.05, 0.01, ['small'])):
+			with self.subTest(bump=bump, extrusion=extrusion):
+				self.setUp()
+				bpy.context.scene.render.bake.use_cage = True
+				sets = self.select(*self.add_set(bump=bump), add_wall("thing_low"), add_wall("thing_high"))
+				tt().bake_cage_extrusion = extrusion
+				self.assertEqual(self.get_kinds(sets), expected)
+
+		# No extrusion is right
+		floating = self.ball(0.1, (0, 1.3, 0), "thing_high")
+		sets = self.select(*bpy.data.objects)
+		self.assertEqual(self.get_kinds(sets), ['conflict', 'small'])
+		tt().bake_cage_extrusion = 0.5
+		self.assertEqual(self.get_kinds(sets), ['conflict'])
+		self.assertTrue(floating)
+
+	def test_kinds_of_cages(self):
+		low, high = self.cube(size=2), self.cube("thing_high", 2.2)
+		tt().bake_cage_extrusion = 0.2
+		sets = self.select(low, high)
+		self.assertEqual(self.get_kinds(sets), ['option'])
+		bpy.context.scene.render.bake.use_cage = True
+		self.assertEqual(self.get_kinds(sets), [])
+		cage = self.cube("thing_cage", 2.1)
+		self.assertEqual(self.get_kinds(self.select(low, high, cage)), ['object_small'])
+		cage.scale *= 1.2
+		self.assertEqual(self.get_kinds(self.select(low, high, cage)), [])
+		others = [self.cube(f"thing_{name}", size, matrix=Matrix.Translation((2.3, 0, 0))) for name, size in (("low", 2), ("cage", 2.6))]
+		self.assertEqual(self.get_kinds(self.select(low, high, cage, *others)), ['object_large'])
+
+	def test_without_high_poly(self):
+		low, high, _ = self.add_set()
+		for objects in ((low,), (high,)):
+			sets = self.select(*objects)
+			self.assertEqual(self.get_kinds(sets), [])
+			self.assertFalse(bpy.ops.uv.textools_bake_cage_extrusion.poll())
+
+	def test_button(self):
+		"""One value for all the sets"""
+		first, second = self.add_set("first"), self.add_set("second", bump=0.3, x=5, scale=0.5)
+		self.select(*first)
+		self.assertEqual(self.run_operator('op_bake_cage_extrusion'), ('INFO', "Cage Extrusion: 0.155"))
+		self.assertAlmostEqual(tt().bake_cage_extrusion, 0.155, delta=0.001)
+		sets = self.select(*first, *second)
+		self.assertEqual(self.get_kinds(sets), ['small'])
+		bpy.ops.uv.textools_bake_cage_extrusion()
+		self.assertAlmostEqual(tt().bake_cage_extrusion, 0.308, delta=0.002)
+		self.assertEqual(self.get_kinds(sets), [])
+		# It gets smaller, too
+		self.select(*first)
+		bpy.ops.uv.textools_bake_cage_extrusion()
+		self.assertAlmostEqual(tt().bake_cage_extrusion, 0.155, delta=0.001)
+
+		tt().bake_ray_distance = 0.05
+		kind, text = self.run_operator('op_bake_cage_extrusion')
+		self.assertEqual(kind, 'WARNING')
+		self.assertTrue(text.startswith("Cage Extrusion: 0.155. ") and text.endswith("raise Ray Distance"), text)
+
+	def test_button_with_cage_objects(self):
+		"""They have no extrusion."""
+		low, high, detail = self.add_set()
+		cage = self.cube("thing_cage", 2.1)
+		self.select(low, high, detail, cage)
+		self.assertFalse(bpy.ops.uv.textools_bake_cage_extrusion.poll())
+		self.select(low, high, detail, cage, *self.add_set("other", bump=0.05, x=5))
+		bpy.ops.uv.textools_bake_cage_extrusion()
+		self.assertAlmostEqual(tt().bake_cage_extrusion, 0.052, delta=0.001)
+
+	def test_bake(self):
+		"""The message has the warnings, and they don't stop the bake."""
+		objects = self.add_set()
+		tt().size = (32, 32)
+		bpy.context.scene.TT_bake_mode = 'normal_object.bip'
+		for extrusion, expected in ((0.1, 'WARNING'), (0.16, 'INFO')):
+			with self.subTest(extrusion=extrusion):
+				tt().bake_cage_extrusion = extrusion
+				self.select(*objects)
+				kind, text = self.run_operator('op_bake')
+				self.assertEqual(kind, expected)
+				self.assertEqual("The cage of 'thing' is too small: set Cage Extrusion to 0.155 or more. " in text, expected == 'WARNING')
+				self.assertIn("Baking finished", text)
+		self.assertIn("thing_normal_object", bpy.data.images)
+
+	def test_panel(self):
+		"""It doesn't check anything itself. The result comes later, and then it follows the settings."""
+		names, icons = [], {}
+
+		class Layout:
+			def label(self, text="", icon=None, **_):
+				names.append(text)
+				icons[text] = icon
+
+			def prop(self, _, name, **__):
+				names.append(name)
+
+			def operator(self, name, **_):
+				names.append(name)
+				return types.SimpleNamespace()
+
+			def __getattr__(self, _):
+				return lambda *_, **__: Layout()
+
+		def draw():
+			names.clear()
+			with uv_editor():
+				load_addon().UI_PT_Panel_Bake.draw(types.SimpleNamespace(layout=Layout()), bpy.context)
+			first = names.index('bake_cage_extrusion')
+			return names[first:names.index('bake_show_cage') + 1]
+		options = ['bake_cage_extrusion', 'uv.textools_bake_cage_extrusion', 'bake_ray_distance', 'bake_show_cage']
+		self.select(*self.add_set())
+		self.assertEqual(draw(), options)
+		self.assertIsNone(self.cage.pending)
+		tt().bake_show_cage = True
+		self.assertEqual(draw(), options)
+		self.assertTrue(bpy.app.timers.is_registered(self.cage.check_pending))
+		self.assertIsNone(self.cage.check_pending())
+		text = "Too small for thing: 0.155"
+		self.assertEqual(draw(), [*options[:2], text, *options[2:]])
+		self.assertEqual(icons[text], 'ERROR')
+		tt().bake_cage_extrusion = 0.2
+		self.assertEqual(draw(), options)
+		tt().bake_ray_distance = 0.1
+		self.assertEqual(draw(), [*options[:3], "Too short for thing", options[3]])
+
+	def test_later(self):
+		"""One set at a time, and only when there is no result yet"""
+		first, second = self.add_set("first"), self.add_set("second", x=5)
+		sets = self.select(*first, *second)
+		is_registered = lambda: bpy.app.timers.is_registered(self.cage.check_pending)
+		self.cage.check_later(sets)
+		pending = self.cage.pending
+		self.cage.check_later(sets)
+		self.assertIs(self.cage.pending, pending)
+		self.assertGreater(self.cage.check_pending(), 0)
+		self.assertEqual(self.get_kinds(sets, find=False), ['small'])
+		self.assertIsNone(self.cage.check_pending())
+		self.assertEqual(self.get_kinds(sets, find=False), ['small'] * 2)
+		self.assertEqual(len(sets), 2)
+		self.assertIs(self.cage.get_check(sets[0]), self.cage.get_check(sets[0]))
+		self.cage.cancel_check()
+		self.cage.check_later(sets)
+		self.assertFalse(is_registered())
+
+		# After a change, it starts again
+		first[0].location.x = -1
+		bpy.context.view_layer.update()
+		self.assertEqual(self.get_kinds(sets, find=False), ['small'])
+		self.cage.check_later(sets)
+		self.assertTrue(is_registered())
+		first[1].data.vertices[0].co.x = 5
+		first[1].data.update()
+		bpy.context.view_layer.update()
+		self.assertEqual((is_registered(), self.cage.pending, self.cage.checks), (False, None, {}))
+
+		# Objects can be removed before the check
+		self.cage.check_later(sets)
+		bpy.data.objects.remove(first[0])
+		self.cage.pending = [], list(sets)
+		self.cage.check_pending()
+		self.cage.check_pending()
+		self.assertIsNone(self.cage.pending)
+		self.assertIsNone(self.cage.check_pending())
 
 
 class CageDisplay(CageCase):
