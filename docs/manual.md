@@ -593,6 +593,8 @@ The bake goes into the active attribute of each low-poly object, whose name is s
 | Bands in smooth normal maps | Set **Image depth** to 32 Bit in the preferences, and save as `.exr`. |
 | An object without a high poly gives a flat normal map or curvature | These modes need a high poly. Try the bevel modes. |
 
+If this doesn't help, ask on the [issues page](https://github.com/Tzeentchnet/TexTools-Blender/issues).
+
 ## Color ID
 
 Color IDs mark the parts of a model with flat colors, for example to use them as masks in a texturing program.
@@ -718,6 +720,8 @@ Open **Edit > Preferences > Add-ons**, search for TexTools, and open its entry.
 | Texel Density Unit Scale | Multiplies the texel density, for example to work in pixels per centimeter. |
 | Apply gamma to ID Colors | Makes vertex colors look the same as the palette. |
 | Show help buttons on panels | Shows the buttons in the panel headers that open this manual at the section about the panel. |
+
+**Additional Links**, below the settings, has a button that opens the [issues page](https://github.com/Tzeentchnet/TexTools-Blender/issues). Ask your questions and report problems there.
 
 ## Tools In Blender's Menus
 

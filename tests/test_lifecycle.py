@@ -1,6 +1,7 @@
 import ast
 import functools
 import re
+import tomllib
 import types
 import warnings
 
@@ -96,6 +97,13 @@ class Lifecycle(TestCase):
 					for label in labels if visible])
 		finally:
 			prefs().bool_help = True
+
+	def test_links(self):
+		"""The manifest leads to the same pages as the preferences."""
+		with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blender_manifest.toml'), 'rb') as file:
+			manifest = tomllib.load(file)
+		common = sub('ui.common')
+		self.assertEqual((manifest['website'], manifest['support']), (common.repository_url, common.issues_url))
 
 	def test_names(self):
 		"""A tool has the name of its button, with more words if the panel or the menu explains the button. The manual lists both."""

@@ -1,6 +1,8 @@
 from ..settings import prefs
 
-manual_url = "https://github.com/Tzeentchnet/TexTools-Blender/blob/master/docs/manual.md"
+repository_url = "https://github.com/Tzeentchnet/TexTools-Blender"
+issues_url = f"{repository_url}/issues"
+manual_url = f"{repository_url}/blob/master/docs/manual.md"
 
 
 def draw_help(layout, section):

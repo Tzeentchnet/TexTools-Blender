@@ -39,6 +39,7 @@ It needs Blender 5.0.1 or later, and is tested with 5.0, 5.1, 5.2, and 5.3.
 - **[Color ID][convert]:** **From > Mesh Elements** and **From > Directions** no longer leave Edit Mode, and they keep your selection.
 - **Material ID:** If Color ID is in Vertex Colors mode, this bake mode now uses the colors that you assigned with it.
 - **Help buttons:** They open the manual at the section about their panel, and not the old website.
+- **Questions and problems:** These now have [a page on GitHub](https://github.com/Tzeentchnet/TexTools-Blender/issues). A button in the preferences opens it, and replaces the links to the old forum threads. The **Donate** button is gone too.
 - **Scripts:** The operators keep their identifiers. Only `uv.op_debug` is gone, with the **DEBUG** button that appeared in Blender's debug mode. In `uv.textools_edge_split_bevel`, the option `radius` is now `padding`, in pixels. This is the tool behind Split Sharp Edges. It replaces Split Bevel, which also only appeared in that mode.
 
 ### Fixed

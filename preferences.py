@@ -7,6 +7,7 @@ from bpy.props import (
 )
 
 from .settings import tt_settings
+from .ui.common import issues_url, repository_url
 from .utilities import utilities_ui
 
 
@@ -200,12 +201,6 @@ class Panel_Preferences(AddonPreferences):
 
 		box.label(text="Additional Links")
 		col = box.column(align=True)
-		col.operator("wm.url_open", text="Donate", icon='HELP').url = "https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=ZC9X4LE7CPQN6"
-		col.operator("wm.url_open", text="GIT Code", icon='WORDWRAP_ON').url = "https://github.com/SavMartin/TexTools-Blender"
-		
-		col.label(text="Discussions")
-		row = col.row(align=True)
-		row.operator("wm.url_open", text="BlenderArtists", icon='BLENDER').url = "https://blenderartists.org/forum/showthread.php?443182-TexTools-for-Blender"
-		row.operator("wm.url_open", text="Polycount").url = "http://polycount.com/discussion/197226/textools-for-blender"
-		row.operator("wm.url_open", text="Twitter").url = "https://twitter.com/search?q=%23textools"
+		col.operator("wm.url_open", text="GIT Code", icon='WORDWRAP_ON').url = repository_url
+		col.operator("wm.url_open", text="Questions And Problems", icon='URL').url = issues_url
 		

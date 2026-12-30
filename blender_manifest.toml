@@ -8,6 +8,7 @@ maintainer = "Tzeentchnet"
 type = "add-on"
 
 website = "https://github.com/Tzeentchnet/TexTools-Blender"
+support = "https://github.com/Tzeentchnet/TexTools-Blender/issues"
 tags = ["Bake", "Material", "Mesh", "UV"]
 
 blender_version_min = "5.0.1"
