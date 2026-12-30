@@ -7,7 +7,7 @@ from ..utilities import utilities_color
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_from_directions"
-	bl_label = "Color Directions"
+	bl_label = "Color ID from Directions"
 	bl_description = "Assign a color ID to different face directions"
 	bl_options = {'REGISTER', 'UNDO'}
 	

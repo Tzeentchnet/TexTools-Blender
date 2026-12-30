@@ -7,7 +7,7 @@ from ..utilities import utilities_uv
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_select_islands_identical"
-	bl_label = "Select similar"
+	bl_label = "Select Similar"
 	bl_description = "Select UV islands with similar topology with respect to the selected UVs"
 	bl_options = {'REGISTER', 'UNDO'}
 

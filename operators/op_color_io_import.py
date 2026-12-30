@@ -7,7 +7,7 @@ from ..utilities import utilities_color
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_io_import"
-	bl_label = "Import"
+	bl_label = "Import Colors"
 	bl_description = "Import hex colors from the clipboard as current color palette"
 
 	@classmethod

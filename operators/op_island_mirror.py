@@ -4,7 +4,7 @@ import bpy
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_island_mirror"
-	bl_label = "Symmetry"
+	bl_label = "Mirror"
 	bl_description = "Mirror selected faces with respect to the global Rotation/Scaling Pivot"
 	bl_options = {'REGISTER', 'UNDO'}
 	

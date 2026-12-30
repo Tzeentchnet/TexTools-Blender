@@ -9,7 +9,7 @@ from .. import settings
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_smoothing_uv_islands"
-	bl_label = "Sharp edges from Islands"
+	bl_label = "Smooth by UV Islands"
 	bl_description = "Apply Smooth Normals and Sharp Edges to the UV Island borders of the Mesh"
 	bl_options = {'REGISTER', 'UNDO'}
 

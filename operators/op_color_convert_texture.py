@@ -14,7 +14,7 @@ gamma = 2.2
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_convert_to_texture"
-	bl_label = "Pack Texture"
+	bl_label = "Color ID to Texture Atlas"
 	bl_description = "Pack ID Colors into single texture and UVs"
 	bl_options = {'REGISTER', 'UNDO'}
 	

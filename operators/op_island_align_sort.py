@@ -7,7 +7,7 @@ from ..utilities.utilities_bbox import BBox
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_island_align_sort"
-	bl_label = "Align & Sort"
+	bl_label = "Sort Islands"
 	bl_description = "Rotate UV islands to minimal bounds and sort them horizontally or vertically"
 	bl_options = {'REGISTER', 'UNDO'}
 

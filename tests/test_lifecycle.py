@@ -1,3 +1,4 @@
+import ast
 import re
 import types
 import warnings
@@ -81,6 +82,34 @@ class Lifecycle(TestCase):
 					for label in labels if visible])
 		finally:
 			prefs().bool_help = True
+
+	def test_names(self):
+		"""A tool has the name of its button, with more words if the panel or the menu explains the button. The manual lists both."""
+		module = load_addon()
+		with open(module.__file__, encoding='utf-8') as file:
+			calls = [node for node in ast.walk(ast.parse(file.read())) if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'operator']
+		buttons = 0
+		for call in calls:
+			tool = re.fullmatch(r'(op_\w+)\.op\.bl_idname', ast.unparse(call.args[0]))
+			text = next((keyword.value for keyword in call.keywords if keyword.arg == 'text'), None)
+			if tool and isinstance(text, (ast.Constant, ast.JoinedStr)):
+				text = ''.join(part.value for part in ast.walk(text) if isinstance(part, ast.Constant))
+				words = [word for word in re.findall(r'[A-Za-z]{2,}', text) if word not in ('CW', 'CCW')]
+				name = getattr(module, tool[1]).op.bl_label
+				with self.subTest(button=text, name=name):
+					self.assertLessEqual(set(words), set(name.split()))
+				buttons += bool(words)
+		self.assertGreater(buttons, 60)
+
+		names = {}
+		for category in ('uv', 'ui'):
+			for name in dir(getattr(bpy.ops, category)):
+				if name.startswith(('textools_', 'op_')):
+					names[f"{category}.{name}"] = getattr(getattr(bpy.ops, category), name).get_rna_type().name
+		self.assertEqual(len(set(names.values())), len(names), "Two tools have the same name")
+		with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'manual.md'), encoding='utf-8') as file:
+			rows = re.findall(r'^\| (?:[^|]*<br>\*)?([^|]*?)\*? \| `(u[vi]\.\w+)` \|', file.read(), re.MULTILINE)
+		self.assertEqual({identifier: name for name, identifier in rows}, names)
 
 	def test_icons_exist(self):
 		icons = sub('utilities.utilities_ui')

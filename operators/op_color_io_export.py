@@ -6,7 +6,7 @@ from ..settings import tt_settings
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_io_export"
-	bl_label = "Export"
+	bl_label = "Export Colors"
 	bl_description = "Export current color palette to clipboard"
 
 	@classmethod

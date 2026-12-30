@@ -322,7 +322,7 @@ class UV_OT_op_debug(Operator):
 
 class UV_OT_op_select_bake_set(Operator):
 	bl_idname = "uv.op_select_bake_set"
-	bl_label = "Select"
+	bl_label = "Select Bake Set"
 	bl_description = "Select this bake set in scene"
 
 	select_set : StringProperty(default="")
@@ -352,7 +352,7 @@ class UV_OT_op_select_bake_set(Operator):
 
 class UV_OT_op_select_bake_type(Operator):
 	bl_idname = "uv.op_select_bake_type"
-	bl_label = "Select"
+	bl_label = "Select Bake Type"
 	bl_description = "Select bake objects of this type"
 
 	select_type: StringProperty(default='low')
@@ -1021,7 +1021,7 @@ class UI_PT_Panel_Layout(Panel):
 		col.separator()
 
 		row = col.row(align=True)
-		row.operator(op_island_straighten_edge_loops.op.bl_idname, text="Straight", icon_value = icon_get("op_island_straighten_edge_loops"))
+		row.operator(op_island_straighten_edge_loops.op.bl_idname, text="Straighten", icon_value = icon_get("op_island_straighten_edge_loops"))
 		row.operator(op_rectify.op.bl_idname, text="Rectify", icon_value = icon_get("op_rectify"))
 
 		split = col.split(factor=0.75, align=True)
@@ -1071,12 +1071,12 @@ class UI_PT_Panel_Layout(Panel):
 		row.operator(op_select_islands_overlap.op.bl_idname, text="Overlap", icon_value = icon_get("op_select_islands_overlap"))
 
 		row = col.row(align=True)
-		row.operator(op_select_zero.op.bl_idname, text="Zero", icon_value = icon_get("op_select_zero"))
+		row.operator(op_select_zero.op.bl_idname, text="Zero Area", icon_value = icon_get("op_select_zero"))
 		row.operator(op_select_islands_flipped.op.bl_idname, text="Flipped", icon_value = icon_get('op_select_islands_flipped'))
 
 		if settings.bversion >= 3.2:
 			row = col.row(align=True)
-			row.operator(op_select_islands_outline.op.bl_idname, text="Bounds", icon_value = icon_get("op_select_islands_outline"))
+			row.operator(op_select_islands_outline.op.bl_idname, text="Outline", icon_value = icon_get("op_select_islands_outline"))
 
 
 
@@ -1400,7 +1400,7 @@ class UI_PT_Panel_Bake(Panel):
 
 
 		col = box.column(align=True)
-		col.operator(op_bake_organize_names.op.bl_idname, text=f'Organize {len(bpy.context.selected_objects)}x', icon='BOOKMARKS')
+		col.operator(op_bake_organize_names.op.bl_idname, text=f'Match Names {len(bpy.context.selected_objects)}x', icon='BOOKMARKS')
 		col.operator(op_bake_explode.op.bl_idname, text="Explode", icon_value=icon_get("op_bake_explode"))
 
 
@@ -1637,8 +1637,8 @@ def menu_IMAGE_uvs(self, context):
 	layout.operator(op_island_align_world.op.bl_idname, text="Align World", icon_value = icon_get("op_island_align_world"))
 
 	layout.separator()
-	layout.operator(op_island_centralize.op.bl_idname, text="Centralize Position", icon_value = icon_get("op_island_centralize"))
-	layout.operator(op_randomize.op.bl_idname, text="Randomize Position", icon_value = icon_get("op_randomize"))
+	layout.operator(op_island_centralize.op.bl_idname, text="Centralize", icon_value = icon_get("op_island_centralize"))
+	layout.operator(op_randomize.op.bl_idname, text="Randomize", icon_value = icon_get("op_randomize"))
 
 
 
@@ -1660,10 +1660,10 @@ def menu_IMAGE_select(self, context):
 	layout.separator()
 	layout.operator(op_select_islands_identical.op.bl_idname, text="Similar", icon_value = icon_get("op_select_islands_identical"))
 	layout.operator(op_select_islands_overlap.op.bl_idname, text="Overlap", icon_value = icon_get("op_select_islands_overlap"))
-	layout.operator(op_select_zero.op.bl_idname, text="Zero", icon_value = icon_get("op_select_zero"))
+	layout.operator(op_select_zero.op.bl_idname, text="Zero Area", icon_value = icon_get("op_select_zero"))
 	layout.operator(op_select_islands_flipped.op.bl_idname, text="Flipped", icon_value = icon_get('op_select_islands_flipped'))
 	if settings.bversion >= 3.2:
-		layout.operator(op_select_islands_outline.op.bl_idname, text="Bounds", icon_value = icon_get("op_select_islands_outline"))
+		layout.operator(op_select_islands_outline.op.bl_idname, text="Outline", icon_value = icon_get("op_select_islands_outline"))
 
 def menu_IMAGE_MT_image(self, context):
 	layout = self.layout
@@ -1671,15 +1671,15 @@ def menu_IMAGE_MT_image(self, context):
 	layout.operator(op_texture_reload_all.op.bl_idname, text="Reload Textures", icon_value = icon_get("op_texture_reload_all"))
 	if settings.bversion >= 3.0:
 		layout.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
-		layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map cleanup", icon = 'TRASH')
+		layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map Cleanup", icon = 'TRASH')
 		layout.operator(op_texture_preview.op.bl_idname, text = "Preview Texture", icon_value = icon_get("op_texture_preview"))
-		layout.operator(op_texture_preview_cleanup.op.bl_idname, text = "Preview Texture cleanup", icon = 'TRASH')
+		layout.operator(op_texture_preview_cleanup.op.bl_idname, text = "Preview Texture Cleanup", icon = 'TRASH')
 
 def menu_VIEW3D_MT_object(self, context):
 	self.layout.separator()
 	if settings.bversion >= 3.0:
 		self.layout.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
-		self.layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map cleanup", icon = 'TRASH')
+		self.layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map Cleanup", icon = 'TRASH')
 	if settings.bversion >= 3.2:
 		self.layout.operator(op_meshtex_create.op.bl_idname, text="Create UV Mesh", icon_value = icon_get("op_meshtex_create"))
 	self.layout.operator(op_smoothing_uv_islands.op.bl_idname, text="Smooth by UV Islands", icon_value = icon_get("op_smoothing_uv_islands"))

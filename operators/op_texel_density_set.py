@@ -12,7 +12,7 @@ from ..settings import prefs
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_texel_density_set"
-	bl_label = "Set Texel size"
+	bl_label = "Apply Texel Density"
 	bl_description = "Apply to the selected UVs the current texel density by scaling them"
 	bl_options = {'REGISTER', 'UNDO'}
 

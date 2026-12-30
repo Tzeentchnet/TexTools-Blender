@@ -6,7 +6,7 @@ from ..utilities import utilities_color
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_from_materials"
-	bl_label = "Color Materials"
+	bl_label = "Color ID from Materials"
 	bl_description = "Assign a color ID to each mesh material slot"
 	bl_options = {'REGISTER', 'UNDO'}
 	

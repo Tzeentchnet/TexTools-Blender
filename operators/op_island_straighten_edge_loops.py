@@ -14,7 +14,7 @@ precision = 5
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_island_straighten_edge_loops"
-	bl_label = "Straight edges chain"
+	bl_label = "Straighten Edge Chain"
 	bl_description = "Straighten selected edge-chain and relax the rest of the UV Island"
 	bl_options = {'REGISTER', 'UNDO'}
 	

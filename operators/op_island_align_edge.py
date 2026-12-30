@@ -6,7 +6,7 @@ from ..utilities import utilities_uv
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_island_align_edge"
-	bl_label = "Align Island by Edge"
+	bl_label = "Align Edge"
 	bl_description = "Align Islands by selected Edge"
 	bl_options = {'REGISTER', 'UNDO'}
 

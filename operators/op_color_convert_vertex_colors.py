@@ -7,7 +7,7 @@ from ..utilities import utilities_color
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_color_convert_to_vertex_colors"
-	bl_label = "Vertex Colors"
+	bl_label = "Color ID to Vertex Colors"
 	bl_description = "Convert ID Colors into Vertex Colors"
 	bl_options = {'REGISTER', 'UNDO'}
 	

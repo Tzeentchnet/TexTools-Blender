@@ -9,7 +9,7 @@ from ..utilities import utilities_ui
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_unwrap_faces_iron"
-	bl_label = "Iron"
+	bl_label = "Iron Faces"
 	bl_description = "Unwrap selected faces into a single UV Island"
 	bl_options = {'REGISTER', 'UNDO'}
 

@@ -46,7 +46,7 @@ If a button is grayed out, one of these conditions is usually missing.
 | Most UV Layout tools | A mesh with UVs in Edit Mode, and a selection in the UV Editor |
 | Rectify, Relax, Unwrap, Stitch | The same, with **UV Sync Selection off** |
 | Align Edge | The same, with UV Sync Selection off and UV vertex or edge select mode |
-| Straight | The same, with UV Sync Selection off and UV **edge** select mode |
+| Straighten | The same, with UV Sync Selection off and UV **edge** select mode |
 | Edge Peel | Mesh Edit Mode with **edge** select mode |
 | Texel density Pick and Apply, Checker Map | A mesh with UVs, in Edit Mode or Object Mode |
 | Baking | One or more selected mesh objects. The low-poly objects need UVs |
@@ -117,10 +117,10 @@ Images with unsaved changes, such as new bakes, stay as they are. To go back to 
 | 3 | 90° CCW, 90° CW, Mirror H, Mirror V | [Rotate and mirror](#rotate-and-mirror) |
 | 4 | Sort H, Sort V | [Sort islands](#sort-islands) |
 | 5 | Centralize, Randomize | [Centralize and Randomize](#centralize-and-randomize) |
-| 6 | Straight, Rectify, Unwrap, Relax | [Straighten a grid](#straighten-a-grid), [Unwrap and Relax](#unwrap-and-relax) |
+| 6 | Straighten, Rectify, Unwrap, Relax | [Straighten a grid](#straighten-a-grid), [Unwrap and Relax](#unwrap-and-relax) |
 | 7 | Stitch, Edge Peel, Iron Faces | [Stitch](#stitch-islands), [Edge Peel](#unwrap-a-pipe-with-edge-peel), [Iron Faces](#merge-faces-with-iron-faces) |
 | 8 | Texel density | [Match the texel density](#match-the-texel-density) |
-| 9 | Similar, Overlap, Zero, Flipped, Bounds | [Find islands](#find-islands) |
+| 9 | Similar, Overlap, Zero Area, Flipped, Outline | [Find islands](#find-islands) |
 
 ### Crop And Fill
 
@@ -196,13 +196,13 @@ A long row can go past the border of the UV area. Use **Crop** to bring it back.
 
 ![A bent strip before and after Rectify](ui/rectify.png)
 
-**Straight** straightens one chain of edges and lets the rest of the island follow.
+**Straighten** makes one chain of edges straight and lets the rest of the island follow.
 
 1. Turn UV Sync Selection off and choose edge select mode in the UV Editor.
 2. Select a chain of edges, for example a border.
-3. Click **Straight**.
+3. Click **Straighten**.
 
-![A wavy island before and after Straight, with the selected border in orange](ui/straight.png)
+![A wavy island before and after Straighten, with the selected border in orange](ui/straight.png)
 
 ### Unwrap And Relax
 
@@ -270,10 +270,10 @@ In Edit Mode, both buttons use the selected faces. In Object Mode, they use the 
 | **Similar** | The islands with the same topology as the selected one. Select a single island first. |
 | **Overlap** | The islands that lie on top of others, except one of each stack, so you can move the duplicates away. An island that overlaps itself stays selected. Faces without any UV area can be included. |
 | **Flipped** | The faces with mirrored UVs. |
-| **Zero** | The faces without any UV area, which cause errors in bakes. |
-| **Bounds** | The outer edges of the selected islands. |
+| **Zero Area** | The faces without any UV area, which cause errors in bakes. |
+| **Outline** | The outer edges of the selected islands. |
 
-**Flipped** and **Zero** also count hidden faces. If a message reports some but you can't see them, unhide the mesh with **Alt+H**.
+**Flipped** and **Zero Area** also count hidden faces. If a message reports some but you can't see them, unhide the mesh with **Alt+H**.
 
 ## Baking
 
@@ -294,7 +294,7 @@ TexTools bakes with Cycles. It creates the images, sets up the materials, and re
 | 9 | **Lock** | Keep the current bake sets when you select something else. The buttons next to it select all the low-poly, high-poly, cage, or floater objects. |
 | 10 | Bake sets | Show the detected sets and their objects. Click a name to select the set. |
 | 11 | **Force** | Change how sets are formed. See [Bake several objects](#bake-several-objects). |
-| 12 | **Organize** | Rename high-poly objects to match the low-poly objects at the same place. |
+| 12 | **Match Names** | Rename high-poly objects to match the low-poly objects at the same place. |
 | 13 | **Explode** | Move the sets apart. |
 
 ### Name The Objects
@@ -507,7 +507,7 @@ If parts of different sets touch, they can leave shadows on each other in AO bak
 
 ![Two touching sets at frame 0 and apart at the last frame](ui/explode.png)
 
-If the names don't match yet, select the objects and click **Organize**. It compares positions and sizes, and renames each high-poly object to match its low poly. It only recognizes a high poly by a word such as `high` in its name, or by its modifiers.
+If the names don't match yet, select the objects and click **Match Names**. It compares positions and sizes, and renames each high-poly object to match its low poly. It only recognizes a high poly by a word such as `high` in its name, or by its modifiers.
 
 ### Bake UDIM Tiles
 
@@ -668,7 +668,7 @@ You can also reach many tools without the sidebar.
 | Menu | Tools |
 | --- | --- |
 | UV Editor: **UV** | Resize, Rectify, Crop, Fill, Unwrap, Relax, Sort, Align, Align Edge, Align World, Centralize, Randomize |
-| UV Editor: **Select** | Similar, Overlap, Zero, Flipped, Bounds |
+| UV Editor: **Select** | Similar, Overlap, Zero Area, Flipped, Outline |
 | UV Editor: **Image** | Reload Textures, Checker Map, Preview Texture, and their cleanup |
 | 3D View, Edit Mode: **UV** | Edge Peel, Iron Faces |
 | 3D View, Object Mode: **Object** | Checker Map and its cleanup, Create UV Mesh, Smooth by UV Islands |
@@ -679,7 +679,7 @@ To set a shortcut, right-click a button and choose **Assign Shortcut**.
 
 ## Operator Reference
 
-This section lists the registered operators, for scripts, shortcuts, and developers. The name in italics is the operator's own name, shown in the operator panel after you use it, where it differs from the button. The lists after each table compare the tools with those built into Blender 5.
+This section lists the registered operators, for scripts, shortcuts, and developers. The name in italics is the full name of the operator, where it differs from the button. Blender shows it in the operator panel after you use it, and in **Edit > Undo History**. The lists after each table compare the tools with those built into Blender 5.
 
 ### UV Channel And Size Tools
 
@@ -709,7 +709,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | Centralize | `uv.textools_island_centralize` | [op_island_centralize.py](../operators/op_island_centralize.py) | Moves the selected islands by whole tiles into the 0-1 UV area, so a repeating texture looks the same. |
 | Unwrap | `uv.textools_uv_unwrap` | [op_uv_unwrap.py](../operators/op_uv_unwrap.py) | Unwraps the selected UVs and keeps the unselected ones in place. Pins on selected UVs are ignored. The hidden `axis` option is set by the U and V buttons. |
 | Stitch | `uv.textools_stitch` | [op_stitch.py](../operators/op_stitch.py) | Stitches neighboring UV islands to the current selection. |
-| Straight<br>*Straight edges chain* | `uv.textools_island_straighten_edge_loops` | [op_island_straighten_edge_loops.py](../operators/op_island_straighten_edge_loops.py) | Straightens a selected edge chain and relaxes the rest of the UV island. |
+| Straighten<br>*Straighten Edge Chain* | `uv.textools_island_straighten_edge_loops` | [op_island_straighten_edge_loops.py](../operators/op_island_straighten_edge_loops.py) | Straightens a selected edge chain and relaxes the rest of the UV island. |
 | Split Bevel | `uv.textools_edge_split_bevel` | [op_edge_split_bevel.py](../operators/op_edge_split_bevel.py) | Splits UVs along selected hard edges and offsets them to create bevel spacing. The `radius` option controls the spacing amount. The button only appears in Blender's debug mode. |
 
 **Related Blender tools**
@@ -719,17 +719,17 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 - Similar: Relax overlaps with Blender's UV relax and `bpy.ops.uv.minimize_stretch` style workflows; TexTools exposes iterative smoothing and area preservation in one operator.
 - Similar: Unwrap overlaps with `bpy.ops.uv.unwrap`; TexTools keeps the unselected region in place and can limit the result to the U or V axis.
 - Similar: Stitch overlaps with `bpy.ops.uv.stitch`; TexTools works from the selected border edges and leaves that island as it is.
-- Partial: Rectify, Randomize, Straight, and Split Bevel use custom UV geometry logic that has no single matching Blender 5 base operator.
+- Partial: Rectify, Randomize, Straighten, and Split Bevel use custom UV geometry logic that has no single matching Blender 5 base operator.
 
 ### Island Alignment Tools
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Align Edge<br>*Align Island by Edge* | `uv.textools_island_align_edge` | [op_island_align_edge.py](../operators/op_island_align_edge.py) | Aligns UV islands based on a selected edge. |
+| Align Edge | `uv.textools_island_align_edge` | [op_island_align_edge.py](../operators/op_island_align_edge.py) | Aligns UV islands based on a selected edge. |
 | Align World | `uv.textools_island_align_world` | [op_island_align_world.py](../operators/op_island_align_world.py) | Aligns selected UV islands or faces to world direction. Options include per-face processing and axis selection (`Auto`, `X`, `Y`, `Z`). |
-| Sort H, Sort V<br>*Align & Sort* | `uv.textools_island_align_sort` | [op_island_align_sort.py](../operators/op_island_align_sort.py) | Rotates UV islands to minimal bounds and sorts them horizontally or vertically. Options control vertical layout, orientation alignment, and padding. |
-| 90° CCW, 90° CW<br>*Rotate 90 degrees* | `uv.textools_island_rotate_90` | [op_island_rotate_90.py](../operators/op_island_rotate_90.py) | Rotates the UV selection 90 degrees clockwise or counterclockwise around the global pivot. The hidden `angle` option is set by the UI buttons. |
-| Mirror H, Mirror V<br>*Symmetry* | `uv.textools_island_mirror` | [op_island_mirror.py](../operators/op_island_mirror.py) | Mirrors selected UV faces around the global pivot. The hidden `is_vertical` option selects horizontal or vertical mirroring. |
+| Sort H, Sort V<br>*Sort Islands* | `uv.textools_island_align_sort` | [op_island_align_sort.py](../operators/op_island_align_sort.py) | Rotates UV islands to minimal bounds and sorts them horizontally or vertically. Options control vertical layout, orientation alignment, and padding. |
+| 90° CCW, 90° CW<br>*Rotate 90°* | `uv.textools_island_rotate_90` | [op_island_rotate_90.py](../operators/op_island_rotate_90.py) | Rotates the UV selection 90 degrees clockwise or counterclockwise around the global pivot. The hidden `angle` option is set by the UI buttons. |
+| Mirror H, Mirror V<br>*Mirror* | `uv.textools_island_mirror` | [op_island_mirror.py](../operators/op_island_mirror.py) | Mirrors selected UV faces around the global pivot. The hidden `is_vertical` option selects horizontal or vertical mirroring. |
 
 **Related Blender tools**
 
@@ -742,24 +742,24 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Similar<br>*Select similar* | `uv.textools_select_islands_identical` | [op_select_islands_identical.py](../operators/op_select_islands_identical.py) | Selects UV islands with topology similar to the current UV selection. |
+| Similar<br>*Select Similar* | `uv.textools_select_islands_identical` | [op_select_islands_identical.py](../operators/op_select_islands_identical.py) | Selects UV islands with topology similar to the current UV selection. |
 | Overlap<br>*Select Overlap* | `uv.textools_select_islands_overlap` | [op_select_islands_overlap.py](../operators/op_select_islands_overlap.py) | Selects overlapping UV islands, except one of each stack. The unselected ones don't overlap each other. |
-| Bounds<br>*Select Island outline* | `uv.textools_select_islands_outline` | [op_select_islands_outline.py](../operators/op_select_islands_outline.py) | Reduces the current UV selection to island boundary edges. |
+| Outline<br>*Select Outline* | `uv.textools_select_islands_outline` | [op_select_islands_outline.py](../operators/op_select_islands_outline.py) | Reduces the current UV selection to island boundary edges. |
 | Flipped<br>*Select Flipped* | `uv.textools_select_islands_flipped` | [op_select_islands_flipped.py](../operators/op_select_islands_flipped.py) | Detects and selects flipped UV faces across all polygons of the selected objects, including hidden polygons. |
-| Zero<br>*Select Degenerate* | `uv.textools_select_zero` | [op_select_zero.py](../operators/op_select_zero.py) | Detects zero-area UV triangles across selected objects, including hidden polygons. The `precision` option controls the zero-area threshold. |
+| Zero Area<br>*Select Zero Area* | `uv.textools_select_zero` | [op_select_zero.py](../operators/op_select_zero.py) | Detects zero-area UV triangles across selected objects, including hidden polygons. The `precision` option controls the zero-area threshold. |
 
 **Related Blender tools**
 
 - Similar: Overlap builds on `bpy.ops.uv.select_overlap`; TexTools leaves one island of each stack unselected.
-- Similar: Bounds overlaps with `bpy.ops.uv.seams_from_islands`; TexTools turns island boundaries into the active selection and restores prior seams.
-- Partial: Similar, Flipped, and Zero use custom topology, orientation, and zero-area tests that do not have a single matching Blender 5 UV operator.
+- Similar: Outline overlaps with `bpy.ops.uv.seams_from_islands`; TexTools turns island boundaries into the active selection and restores prior seams.
+- Partial: Similar, Flipped, and Zero Area use custom topology, orientation, and zero-area tests that do not have a single matching Blender 5 UV operator.
 
 ### Texel Density And Checker Tools
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Pick<br>*Get Texel size* | `uv.textools_texel_density_get` | [op_texel_density_get.py](../operators/op_texel_density_get.py) | Measures the pixel-per-unit ratio or texel density from the current selection. |
-| Apply<br>*Set Texel size* | `uv.textools_texel_density_set` | [op_texel_density_set.py](../operators/op_texel_density_set.py) | Scales selected UVs to match the current texel density setting. |
+| Pick<br>*Pick Texel Density* | `uv.textools_texel_density_get` | [op_texel_density_get.py](../operators/op_texel_density_get.py) | Measures the pixel-per-unit ratio or texel density from the current selection. |
+| Apply<br>*Apply Texel Density* | `uv.textools_texel_density_set` | [op_texel_density_set.py](../operators/op_texel_density_set.py) | Scales selected UVs to match the current texel density setting. |
 | Checker Map | `uv.textools_texel_checker_map` | [op_texel_checker_map.py](../operators/op_texel_checker_map.py) | Applies checker map material overrides to selected objects and cycles between checker maps and original materials. |
 | Checker Map trash<br>*Checker Map Cleanup* | `uv.textools_texel_checker_map_cleanup` | [op_texel_checker_map_cleanup.py](../operators/op_texel_checker_map_cleanup.py) | Removes and unlinks checker map data from selected objects. The `bool_all` option applies cleanup to all objects in the blend file. |
 
@@ -772,9 +772,9 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Reload Textures<br>*Reload Textures and remove unused Textures* | `uv.textools_texture_reload_all` | [op_texture_reload_all.py](../operators/op_texture_reload_all.py) | Reloads file textures and removes unused images and materials. Images with unsaved changes, such as new bakes, are neither reloaded nor removed. |
+| Reload Textures | `uv.textools_texture_reload_all` | [op_texture_reload_all.py](../operators/op_texture_reload_all.py) | Reloads file textures and removes unused images and materials. Images with unsaved changes, such as new bakes, are neither reloaded nor removed. |
 | Preview Texture | `uv.textools_texture_preview` | [op_texture_preview.py](../operators/op_texture_preview.py) | Applies the UV editor background image as a temporary material override on the appropriate selected object. |
-| Preview Texture trash<br>*Texture Preview Cleanup* | `uv.textools_texture_preview_cleanup` | [op_texture_preview_cleanup.py](../operators/op_texture_preview_cleanup.py) | Removes and unlinks texture preview data from selected objects. The `bool_all` option applies cleanup to all objects in the blend file. |
+| Preview Texture trash<br>*Preview Texture Cleanup* | `uv.textools_texture_preview_cleanup` | [op_texture_preview_cleanup.py](../operators/op_texture_preview_cleanup.py) | Removes and unlinks texture preview data from selected objects. The `bool_all` option applies cleanup to all objects in the blend file. |
 | Image list: open<br>*Open Texture* | `uv.textools_texture_open` | [op_texture_open.py](../operators/op_texture_open.py) | Opens the file of the named image in the operating system. For a UDIM image, it opens the first tile. |
 | Image list: save<br>*Save Texture* | `uv.textools_texture_save` | [op_texture_save.py](../operators/op_texture_save.py) | Opens a file browser and saves the named image to the chosen path. The format follows the file extension (PNG, TGA, JPEG, TIFF, or OpenEXR), and the image stays linked to the saved file. Packed images with a map in the alpha aren't saved in formats that can't hold it. UDIM images get one file for each tile: the `<UDIM>` marker is added to the name if it's missing. |
 | Image list: name<br>*Select Texture* | `uv.textools_texture_select` | [op_texture_select.py](../operators/op_texture_select.py) | Selects a named image, tries to infer the matching bake mode from the image name (except for packed images), and assigns the image to UV editor views. |
@@ -793,7 +793,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 | Bake | `uv.textools_bake` | [op_bake.py](../operators/op_bake.py) | Bakes selected objects using the active TexTools bake mode, or one mode for each channel, scene bake settings, selected bake sets, and generated output images. |
 | Pack Baked Images | `uv.textools_bake_pack` | [op_bake_pack.py](../operators/op_bake_pack.py) | Copies images that are already baked into the channels of the packed image of each bake set, with the same options as a bake with Pack Channels. |
 | Auto<br>*Auto Cage Extrusion* | `uv.textools_bake_cage_extrusion` | [op_bake_cage_extrusion.py](../operators/op_bake_cage_extrusion.py) | Sets Cage Extrusion to the smallest value with which nothing of the high poly sticks out of the cage, for all the selected bake sets without cage objects. |
-| Organize<br>*Match Names* | `uv.textools_bake_organize_names` | [op_bake_organize_names.py](../operators/op_bake_organize_names.py) | Matches high-poly object names to low-poly objects using bounding boxes. |
+| Match Names | `uv.textools_bake_organize_names` | [op_bake_organize_names.py](../operators/op_bake_organize_names.py) | Matches high-poly object names to low-poly objects using bounding boxes. |
 | Explode | `uv.textools_bake_explode` | [op_bake_explode.py](../operators/op_bake_explode.py) | Moves the selected bake sets apart with location keyframes. |
 
 **Related Blender tools**
@@ -804,7 +804,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 - None: Blender has no operator that packs images into channels. Pack Baked Images only replaces the bake, and does the rest in the same way as Pack Channels.
 - None: Blender has no display for the cage or for the maximum ray distance. Show Cage calculates both surfaces with the rules of Blender's bake. It has no effect on the result.
 - None: Blender doesn't check the cage, and can't set its extrusion. Auto Cage Extrusion only changes the value of the option.
-- None: Organize and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
+- None: Match Names and Explode are TexTools bake-set workflow operators with no direct Blender 5 base operator.
 
 #### Bake Mode Identifiers
 
@@ -831,13 +831,13 @@ Technical notes:
 | Clear<br>*Clear Colors* | `uv.textools_color_clear` | [op_color_clear.py](../operators/op_color_clear.py) | Removes all the material slots of the active object, or its Color ID vertex colors in Vertex Colors mode. |
 | Swatch: select<br>*Select by Color* | `uv.textools_color_select` | [op_color_select.py](../operators/op_color_select.py) | Selects faces that match the selected material Color ID swatch. The `index` option selects the swatch. |
 | Swatch: select (Vertex Colors mode)<br>*Select by Vertex Color* | `uv.textools_color_select_vertex` | [op_color_select_vertex.py](../operators/op_color_select_vertex.py) | Selects faces that match the selected vertex color swatch. The `index` option selects the swatch. |
-| From > Mesh Elements<br>*Color Elements* | `uv.textools_color_from_elements` | [op_color_from_elements.py](../operators/op_color_from_elements.py) | Assigns a Color ID to each mesh element. |
-| From > Materials<br>*Color Materials* | `uv.textools_color_from_materials` | [op_color_from_materials.py](../operators/op_color_from_materials.py) | Assigns Color IDs based on mesh material slots. |
-| From > Directions<br>*Color Directions* | `uv.textools_color_from_directions` | [op_color_from_directions.py](../operators/op_color_from_directions.py) | Assigns Color IDs by face direction. The `directions` option groups faces into 2, 3, 4, or 6 direction buckets. |
-| To > Texture Atlas<br>*Pack Texture* | `uv.textools_color_convert_to_texture` | [op_color_convert_texture.py](../operators/op_color_convert_texture.py) | Packs Color ID materials into a single texture and matching UV layout. |
-| To > Vertex Colors<br>*Vertex Colors* | `uv.textools_color_convert_to_vertex_colors` | [op_color_convert_vertex_colors.py](../operators/op_color_convert_vertex_colors.py) | Converts Color ID material assignments into a color attribute or vertex color layer. |
-| IO > Export Colors<br>*Export* | `uv.textools_color_io_export` | [op_color_io_export.py](../operators/op_color_io_export.py) | Exports the current Color ID palette to the clipboard. |
-| IO > Import Colors<br>*Import* | `uv.textools_color_io_import` | [op_color_io_import.py](../operators/op_color_io_import.py) | Imports hex colors from the clipboard into the current Color ID palette. |
+| From > Mesh Elements<br>*Color ID from Mesh Elements* | `uv.textools_color_from_elements` | [op_color_from_elements.py](../operators/op_color_from_elements.py) | Assigns a Color ID to each mesh element. |
+| From > Materials<br>*Color ID from Materials* | `uv.textools_color_from_materials` | [op_color_from_materials.py](../operators/op_color_from_materials.py) | Assigns Color IDs based on mesh material slots. |
+| From > Directions<br>*Color ID from Directions* | `uv.textools_color_from_directions` | [op_color_from_directions.py](../operators/op_color_from_directions.py) | Assigns Color IDs by face direction. The `directions` option groups faces into 2, 3, 4, or 6 direction buckets. |
+| To > Texture Atlas<br>*Color ID to Texture Atlas* | `uv.textools_color_convert_to_texture` | [op_color_convert_texture.py](../operators/op_color_convert_texture.py) | Packs Color ID materials into a single texture and matching UV layout. |
+| To > Vertex Colors<br>*Color ID to Vertex Colors* | `uv.textools_color_convert_to_vertex_colors` | [op_color_convert_vertex_colors.py](../operators/op_color_convert_vertex_colors.py) | Converts Color ID material assignments into a color attribute or vertex color layer. |
+| IO > Export Colors<br>*Export Colors* | `uv.textools_color_io_export` | [op_color_io_export.py](../operators/op_color_io_export.py) | Exports the current Color ID palette to the clipboard. |
+| IO > Import Colors<br>*Import Colors* | `uv.textools_color_io_import` | [op_color_io_import.py](../operators/op_color_io_import.py) | Imports hex colors from the clipboard into the current Color ID palette. |
 
 **Related Blender tools**
 
@@ -850,11 +850,11 @@ Technical notes:
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Create UV Mesh<br>*UV Mesh* | `uv.textools_meshtex_create` | [op_meshtex_create.py](../operators/op_meshtex_create.py) | Creates a new mesh from the UVs of the active object, or from the selected ones in Edit Mode. Its shape keys store the flat shape and the shape of the model. |
+| Create UV Mesh | `uv.textools_meshtex_create` | [op_meshtex_create.py](../operators/op_meshtex_create.py) | Creates a new mesh from the UVs of the active object, or from the selected ones in Edit Mode. Its shape keys store the flat shape and the shape of the model. |
 | Create Pattern | `uv.textools_meshtex_pattern` | [op_meshtex_pattern.py](../operators/op_meshtex_pattern.py) | Creates mesh patterns such as hexagons, triangles, diamonds, rectangles, stripes, and bricks. Options include mode, repetition size, and scale. |
 | Trim | `uv.textools_meshtex_trim` | [op_meshtex_trim.py](../operators/op_meshtex_trim.py) | Cuts the selected meshes to the outline of the UV Mesh with a Boolean modifier. |
-| Collapse Trim<br>*Collapse* | `uv.textools_meshtex_trimcollapse` | [op_meshtex_trim_collapse.py](../operators/op_meshtex_trim_collapse.py) | Converts the trimmed meshes to plain meshes, which applies all their modifiers. |
-| Wrap<br>*Wrap Mesh Texture* | `uv.textools_meshtex_wrap` | [op_meshtex_wrap.py](../operators/op_meshtex_wrap.py) | Binds the selected meshes to the UV Mesh with a Surface Deform modifier, so they follow it from the flat shape to the shape of the model. |
+| Collapse Trim | `uv.textools_meshtex_trimcollapse` | [op_meshtex_trim_collapse.py](../operators/op_meshtex_trim_collapse.py) | Converts the trimmed meshes to plain meshes, which applies all their modifiers. |
+| Wrap | `uv.textools_meshtex_wrap` | [op_meshtex_wrap.py](../operators/op_meshtex_wrap.py) | Binds the selected meshes to the UV Mesh with a Surface Deform modifier, so they follow it from the flat shape to the shape of the model. |
 
 **Related Blender tools**
 
@@ -868,8 +868,8 @@ Technical notes:
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
 | Edge Peel | `uv.textools_unwrap_edge_peel` | [op_unwrap_edge_peel.py](../operators/op_unwrap_edge_peel.py) | Unwraps pipe-shaped geometry along the edge loops of the edges selected in the 3D View. |
-| Iron Faces<br>*Iron* | `uv.textools_unwrap_faces_iron` | [op_unwrap_faces_iron.py](../operators/op_unwrap_faces_iron.py) | Unwraps selected faces into a single UV island. |
-| Smooth by UV Islands<br>*Sharp edges from Islands* | `uv.textools_smoothing_uv_islands` | [op_smoothing_uv_islands.py](../operators/op_smoothing_uv_islands.py) | Applies smooth normals and sharp edges to mesh borders defined by UV islands. The `soft_self_border` option avoids sharpening borders where an island borders itself. |
+| Iron Faces | `uv.textools_unwrap_faces_iron` | [op_unwrap_faces_iron.py](../operators/op_unwrap_faces_iron.py) | Unwraps selected faces into a single UV island. |
+| Smooth by UV Islands | `uv.textools_smoothing_uv_islands` | [op_smoothing_uv_islands.py](../operators/op_smoothing_uv_islands.py) | Applies smooth normals and sharp edges to mesh borders defined by UV islands. The `soft_self_border` option avoids sharpening borders where an island borders itself. |
 
 **Related Blender tools**
 
@@ -885,4 +885,4 @@ These operators are registered by the extension but are primarily used by TexToo
 | Debug | `uv.op_debug` | [__init__.py](../__init__.py) | Enables Blender debug display for mesh vertex indices and opens debug behavior used by the TexTools panel when Blender debug mode is active. |
 | Select Bake Set | `uv.op_select_bake_set` | [__init__.py](../__init__.py) | Selects the low, high, cage, and related objects that belong to a named bake set. |
 | Select Bake Type | `uv.op_select_bake_type` | [__init__.py](../__init__.py) | Selects bake objects by role, such as low, high, cage, float, or issue objects. |
-| Message Popup | `ui.textools_popup` | [utilities_ui.py](../utilities/utilities_ui.py) | Shows a small popup message and reports that message to Blender's info log. |
+| Message | `ui.textools_popup` | [utilities_ui.py](../utilities/utilities_ui.py) | Shows a small popup message and reports that message to Blender's info log. |

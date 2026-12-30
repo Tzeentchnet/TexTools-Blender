@@ -7,7 +7,7 @@ from ..utilities import utilities_uv
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_select_islands_outline"
-	bl_label = "Select Island outline"
+	bl_label = "Select Outline"
 	bl_description = "Reduce UV selection to Islands edge bounds"
 	bl_options = {'REGISTER', 'UNDO'}
 

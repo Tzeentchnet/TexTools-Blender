@@ -4,7 +4,7 @@ import bpy
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_texture_reload_all"
-	bl_label = "Reload Textures and remove unused Textures"
+	bl_label = "Reload Textures"
 	bl_description = "Reload file textures and remove unused image and material data. Images with unsaved changes, such as new bakes, are kept as they are"
 	bl_options = {'UNDO'}
 

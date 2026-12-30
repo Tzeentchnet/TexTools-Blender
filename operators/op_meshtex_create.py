@@ -7,7 +7,7 @@ from . import op_select_islands_outline
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_meshtex_create"
-	bl_label = "UV Mesh"
+	bl_label = "Create UV Mesh"
 	bl_description = "Create a new Mesh from the selected UVs of the active Object"
 	bl_options = {'REGISTER', 'UNDO'}
 

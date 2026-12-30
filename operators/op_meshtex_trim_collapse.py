@@ -18,8 +18,8 @@ def is_available():
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_meshtex_trimcollapse"
-	bl_label = "Collapse"
-	bl_description = "Trim Mesh Texture"
+	bl_label = "Collapse Trim"
+	bl_description = "Convert the trimmed meshes to plain meshes. This applies all their modifiers"
 	bl_options = {'REGISTER', 'UNDO'}
 
 	@classmethod

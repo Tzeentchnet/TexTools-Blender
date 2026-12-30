@@ -7,7 +7,7 @@ from ..utilities import utilities_uv
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_select_zero"
-	bl_label = "Select Degenerate"
+	bl_label = "Select Zero Area"
 	bl_description = "Detect degenerate UVs (zero area UV triangles) across all polygons (even hidden) of the selected objects"
 	bl_options = {'REGISTER', 'UNDO'}
 

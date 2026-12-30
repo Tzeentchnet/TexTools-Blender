@@ -7,8 +7,8 @@ from ..utilities import utilities_meshtex
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_meshtex_wrap"
-	bl_label = "Wrap Mesh Texture"
-	bl_description = "Swap UV to XYZ coordinates"
+	bl_label = "Wrap"
+	bl_description = "Bind the selected meshes to the UV Mesh, so that they follow it onto the model"
 	bl_options = {'REGISTER', 'UNDO'}
 
 	@classmethod

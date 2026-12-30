@@ -258,7 +258,7 @@ def resize():
 def select_tools():
 	names = (
 		('similar_before', 'One island selected'), ('similar_after', 'Similar'), ('overlap_after', 'Overlap'),
-		('flipped_after', 'Flipped'), ('zero_after', 'Zero'), ('bounds_after', 'Bounds'))
+		('flipped_after', 'Flipped'), ('zero_after', 'Zero Area'), ('bounds_after', 'Outline'))
 	return rows([(to_width(capture(name), 340), title) for name, title in names], 3)
 
 

@@ -11,7 +11,7 @@ from ..settings import prefs
 
 class op(bpy.types.Operator):
 	bl_idname = "uv.textools_texel_density_get"
-	bl_label = "Get Texel size"
+	bl_label = "Pick Texel Density"
 	bl_description = "Get Pixel per unit ratio or Texel density"
 	bl_options = {'REGISTER', 'UNDO'}
 	
