@@ -4,7 +4,6 @@ import bmesh
 from ..utilities import utilities_ui
 from ..utilities import utilities_uv
 from . import op_rectify
-from .. import settings
 
 
 
@@ -43,11 +42,8 @@ class op(bpy.types.Operator):
 		# Move to active UDIM Tile TODO pack if not {'CANCELLED'} in the active UDIM Tile when implemented in Blender master (watch out for versioning)
 		udim_tile, column, row = utilities_uv.get_UDIM_tile_coords(bpy.context.active_object)
 		if udim_tile != 1001:
-			if settings.bversion >= 3.2:
-				with bpy.context.temp_override(**context_override):
-					bpy.ops.transform.translate(value=(column, row, 0), mirror=False, use_proportional_edit=False)
-			else:
-				bpy.ops.transform.translate(context_override, value=(column, row, 0), mirror=False, use_proportional_edit=False)
+			with bpy.context.temp_override(**context_override):
+				bpy.ops.transform.translate(value=(column, row, 0), mirror=False, use_proportional_edit=False)
 
 		if is_sync:
 			bpy.context.scene.tool_settings.use_uv_select_sync = True
@@ -69,7 +65,7 @@ def unwrap_edges_pipe(self, context, padding):
 			return
 
 	# Extend loop selection
-	if settings.bversion >= 5.1:
+	if bpy.app.version >= (5, 1):
 		bpy.ops.mesh.select_edge_loop_multi()
 	else:
 		bpy.ops.mesh.loop_multi_select(ring=False)

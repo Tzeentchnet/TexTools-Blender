@@ -2,7 +2,6 @@ import bpy
 import math
 
 from ..utilities import utilities_ui
-from .. import settings
 
 
 
@@ -76,7 +75,7 @@ def AddArray(name, offset_x, offset_y, count):
 
 def create_pattern(self, mode, size, scale):
 	# bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
-	context_override = None
+	context_override = {}
 	if bpy.context.area.type != 'VIEW_3D':
 		context_override = utilities_ui.GetContextView3D()
 		if not context_override:
@@ -88,13 +87,7 @@ def create_pattern(self, mode, size, scale):
 		bpy.ops.mesh.primitive_circle_add(vertices=6, radius=scale, fill_type='NGON')
 
 		bpy.ops.object.mode_set(mode = 'EDIT')
-		if context_override:
-			if settings.bversion >= 3.2:
-				with bpy.context.temp_override(**context_override):
-					bpy.ops.transform.rotate(value=math.pi*0.5,  orient_axis='Z')
-			else:
-				bpy.ops.transform.rotate(context_override, value=math.pi*0.5,  orient_axis='Z')
-		else:
+		with bpy.context.temp_override(**context_override):
 			bpy.ops.transform.rotate(value=math.pi*0.5,  orient_axis='Z')
 
 		bpy.ops.object.mode_set(mode = 'OBJECT')
@@ -109,13 +102,7 @@ def create_pattern(self, mode, size, scale):
 
 		bpy.ops.object.mode_set(mode = 'EDIT')
 		
-		if context_override:
-			if settings.bversion >= 3.2:
-				with bpy.context.temp_override(**context_override):
-					bpy.ops.transform.translate(value=(0, scale*0.5, 0), constraint_axis=(False, True, False))
-			else:
-				bpy.ops.transform.translate(context_override, value=(0, scale*0.5, 0), constraint_axis=(False, True, False))
-		else:
+		with bpy.context.temp_override(**context_override):
 			bpy.ops.transform.translate(value=(0, scale*0.5, 0), constraint_axis=(False, True, False))
 
 		bpy.ops.object.mode_set(mode = 'OBJECT')
@@ -140,13 +127,7 @@ def create_pattern(self, mode, size, scale):
 
 		bpy.ops.object.mode_set(mode = 'EDIT')
 
-		if context_override:
-			if settings.bversion >= 3.2:
-				with bpy.context.temp_override(**context_override):
-					bpy.ops.transform.rotate(value=math.pi*0.25,  orient_axis='Z')
-			else:
-				bpy.ops.transform.rotate(context_override, value=math.pi*0.25,  orient_axis='Z')
-		else:
+		with bpy.context.temp_override(**context_override):
 			bpy.ops.transform.rotate(value=math.pi*0.25,  orient_axis='Z')
 
 		bpy.ops.object.mode_set(mode = 'OBJECT')
@@ -160,13 +141,7 @@ def create_pattern(self, mode, size, scale):
 
 		bpy.ops.object.mode_set(mode = 'EDIT')
 
-		if context_override:
-			if settings.bversion >= 3.2:
-				with bpy.context.temp_override(**context_override):
-					bpy.ops.transform.resize(value=(1, 0.5, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
-			else:
-				bpy.ops.transform.resize(context_override, value=(1, 0.5, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
-		else:
+		with bpy.context.temp_override(**context_override):
 			bpy.ops.transform.resize(value=(1, 0.5, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
 
 		bpy.ops.object.mode_set(mode = 'OBJECT')
@@ -181,17 +156,7 @@ def create_pattern(self, mode, size, scale):
 		bpy.ops.mesh.primitive_plane_add(size=1)
 
 		bpy.ops.object.mode_set(mode = 'EDIT')
-		if context_override:
-			if settings.bversion >= 3.2:
-				with bpy.context.temp_override(**context_override):
-					bpy.ops.transform.resize(value=(0.5, size/2, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
-					bpy.ops.transform.resize(value=(scale, scale, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
-					bpy.ops.transform.translate(value=(0, (-size/2)*scale, 0), constraint_axis=(False, True, False))
-			else:
-				bpy.ops.transform.resize(context_override, value=(0.5, size/2, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
-				bpy.ops.transform.resize(context_override, value=(scale, scale, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
-				bpy.ops.transform.translate(context_override, value=(0, (-size/2)*scale, 0), constraint_axis=(False, True, False))
-		else:
+		with bpy.context.temp_override(**context_override):
 			bpy.ops.transform.resize(value=(0.5, size/2, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
 			bpy.ops.transform.resize(value=(scale, scale, 1), constraint_axis=(True, True, False), orient_type='GLOBAL')
 			bpy.ops.transform.translate(value=(0, (-size/2)*scale, 0), constraint_axis=(False, True, False))

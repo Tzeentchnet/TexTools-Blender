@@ -1,5 +1,4 @@
 import bpy
-import bmesh
 
 from ..utilities import utilities_meshtex
 

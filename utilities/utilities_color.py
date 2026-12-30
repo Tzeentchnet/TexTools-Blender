@@ -28,113 +28,33 @@ def to_srgb(values):
 	return np.where(values <= 0.0031308, values * 12.92, 1.055 * np.maximum(values, 0) ** (1 / 2.4) - 0.055)
 
 
-def get_color_layers(mesh):
-	if hasattr(mesh, "color_attributes"):
-		return mesh.color_attributes
-	if hasattr(mesh, "vertex_colors"):
-		return mesh.vertex_colors
-	return None
-
-
 def get_color_layer(mesh, name):
-	layers = get_color_layers(mesh)
-	if layers is None:
-		return None
-	return layers.get(name)
+	return mesh.color_attributes.get(name)
 
 
-def color_layer_names(mesh):
-	layers = get_color_layers(mesh)
-	if layers is None:
-		return []
-	return [layer.name for layer in layers]
+def get_active_color_layer(mesh, name):
+	"""The one with this name, if there is one. Otherwise the active one, or the first one if none is active."""
+	layers = mesh.color_attributes
+	return layers.get(name) or layers.active_color or next(iter(layers), None)
 
 
-def color_layer_count(mesh):
-	layers = get_color_layers(mesh)
-	if layers is None:
-		return 0
-	return len(layers)
-
-
-def set_active_color_layer(mesh, layer):
-	layers = get_color_layers(mesh)
-	if layers is None or layer is None:
-		return
-
-	if hasattr(mesh, "color_attributes"):
-		index = layers.find(layer.name) if hasattr(layers, "find") else -1
-		if index >= 0:
-			for attr_name in ("active_color_index", "active_index", "render_color_index"):
-				if hasattr(layers, attr_name):
-					try:
-						setattr(layers, attr_name, index)
-					except (AttributeError, TypeError):
-						pass
-	else:
-		if hasattr(layer, "active"):
-			layer.active = True
-		if hasattr(layer, "active_render"):
-			layer.active_render = True
-
-
-def get_active_color_layer(mesh, fallback_name=None):
-	if fallback_name:
-		layer = get_color_layer(mesh, fallback_name)
-		if layer:
-			return layer
-
-	layers = get_color_layers(mesh)
-	if layers is None or len(layers) == 0:
-		return None
-
-	if hasattr(mesh, "color_attributes"):
-		layer = getattr(layers, "active_color", None)
-		if layer:
-			return layer
-		layer = getattr(layers, "active", None)
-		if layer:
-			return layer
-		index = getattr(layers, "active_color_index", -1)
-		if 0 <= index < len(layers):
-			return layers[index]
-	elif hasattr(layers, "active"):
-		return layers.active
-
-	return layers[0]
-
-
-def ensure_color_layer(mesh, name, layer_type='BYTE_COLOR', domain='CORNER'):
-	layers = get_color_layers(mesh)
-	if layers is None:
-		return None
-
+def ensure_color_layer(mesh, name):
+	"""Active color attribute with this name, which stores a color for each corner of the faces"""
+	layers = mesh.color_attributes
 	layer = layers.get(name)
-	if hasattr(mesh, "color_attributes"):
-		if layer and getattr(layer, "domain", domain) != domain:
-			layers.remove(layer)
-			layer = None
-		if not layer:
-			layer = layers.new(name=name, type=layer_type, domain=domain)
-	else:
-		if not layer:
-			layer = layers.new(name=name)
-
-	set_active_color_layer(mesh, layer)
+	if layer and layer.domain != 'CORNER':
+		layers.remove(layer)
+		layer = None
+	if not layer:
+		layer = layers.new(name=name, type='BYTE_COLOR', domain='CORNER')
+	layers.active_color_index = layers.render_color_index = layers.find(layer.name)
 	return layer
 
 
 def remove_color_layer(mesh, name):
-	layers = get_color_layers(mesh)
-	if layers is None:
-		return False
-
-	layer = layers.get(name)
-	if not layer:
-		return False
-
-	layers.remove(layer)
-	return True
+	layer = mesh.color_attributes.get(name)
+	if layer:
+		mesh.color_attributes.remove(layer)
 
 
 def get_colors(layer):

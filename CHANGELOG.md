@@ -46,6 +46,8 @@ It needs Blender 5.0.1 or later, and is tested with 5.0, 5.1, 5.2, and 5.3.
 - **Images packed in the Blender file:** If such an image also had a file of its own, the old bake came back when you opened the Blender file again, even after you had saved the new one.
 - **From > Mesh Elements:** Each hidden face counted as an element of its own, and the tool failed if the object had more colors than elements.
 - **Size:** The eyedropper found the right size, but the panel kept showing the old one if you ran the tool from a shortcut.
+- **Textures inside node groups:** The eyedropper of **Size** and the tools for the texel density can now find these. Before, they reported that there was no texture, or stopped with an error.
+- **Color ID:** In Vertex Colors mode, assigning a color could activate an unrelated attribute of the mesh.
 
 These problems only existed in Blender 5.0 and 5.1:
 

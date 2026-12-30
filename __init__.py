@@ -280,15 +280,6 @@ class Panel_Preferences(AddonPreferences):
 		col.prop(self, "bool_help", icon='INFO')
 
 
-		if not hasattr(bpy.types,"ShaderNodeBevel"):
-			box.separator()
-			col = box.column(align=True)
-		
-			col.label(text="Unlock Bevel Shader", icon='ERROR')
-			col.operator("wm.url_open", text="Get Blender with Bevel Shader", icon='BLENDER').url = "https://builder.blender.org/download/"
-			col.label(text="Use nightly builds of Blender 2.79 or 2.8 to access Bevel baking")
-
-
 		box = layout.box()
 
 		box.label(text="Additional Links")
@@ -410,8 +401,7 @@ def on_dropdown_uv_channel(self, context):
 				if index < len(ob.data.uv_layers):
 					ob.data.uv_layers.active_index = index
 					#bpy.context.object.data.uv_layers[index].active_render = True
-					if hasattr(ob.data.uv_layers[0], "active_render"):
-						ob.data.uv_layers[0].active_render = True
+					ob.data.uv_layers[0].active_render = True
 
 
 
@@ -898,14 +888,13 @@ class UI_PT_Panel_Units(Panel):
 		row = col.row(align = True)
 		row.operator(op_texture_reload_all.op.bl_idname, text="Reload Textures", icon_value = icon_get("op_texture_reload_all"))
 
-		if settings.bversion >= 3.0:
-			row = col.row(align=True)
-			row.scale_y = 1.75
-			row.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
-			row.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="", icon = 'TRASH')
-			if context.active_object and op_texel_checker_map.has_tiling(context.active_object):
-				row = col.row(align = True)
-				row.prop(context.active_object, "TT_CM_Scale", text="Tiling")
+		row = col.row(align=True)
+		row.scale_y = 1.75
+		row.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
+		row.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="", icon = 'TRASH')
+		if context.active_object and op_texel_checker_map.has_tiling(context.active_object):
+			row = col.row(align = True)
+			row.prop(context.active_object, "TT_CM_Scale", text="Tiling")
 
 
 
@@ -1157,11 +1146,10 @@ class UI_PT_Panel_Bake(Panel):
 		col = box.column(align=True)
 
 		# Collected Related Textures
-		if settings.bversion >= 3.0:
-			row = col.row(align=True)
-			row.scale_y = 1.5
-			row.operator(op_texture_preview.op.bl_idname, text = "Preview Texture", icon_value = icon_get("op_texture_preview"))
-			row.operator(op_texture_preview_cleanup.op.bl_idname, text = "", icon = 'TRASH')
+		row = col.row(align=True)
+		row.scale_y = 1.5
+		row.operator(op_texture_preview.op.bl_idname, text = "Preview Texture", icon_value = icon_get("op_texture_preview"))
+		row.operator(op_texture_preview_cleanup.op.bl_idname, text = "", icon = 'TRASH')
 
 		images = utilities_bake.get_baked_images(settings.sets)
 		if not to_colors:
@@ -1223,8 +1211,7 @@ class UI_PT_Panel_Bake(Panel):
 			for kind, text, _ in warnings:
 				if kind != 'distance':
 					col.label(text=text, icon='ERROR')
-			if settings.bversion >= 2.90:
-				col.prop(tt_settings(), "bake_ray_distance")
+			col.prop(tt_settings(), "bake_ray_distance")
 			for kind, text, _ in warnings:
 				if kind == 'distance':
 					col.label(text=text, icon='ERROR')
@@ -1245,8 +1232,6 @@ class UI_PT_Panel_Bake(Panel):
 			col.prop(bake_settings, "use_pass_diffuse")
 			col.prop(bake_settings, "use_pass_glossy")
 			col.prop(bake_settings, "use_pass_transmission")
-			if settings.bversion < 3:
-				col.prop(bake_settings, "use_pass_ambient_occlusion")
 			col.prop(bake_settings, "use_pass_emit")
 
 		# Warning about projection requirement
@@ -1530,27 +1515,26 @@ class UI_PT_Panel_MeshTexture(Panel):
 		layout = self.layout
 		box = layout.box()
 
-		if settings.bversion >= 3.2:
-			col = box.column(align=True)
-			row = col.row(align=True)
-			row.scale_y = 1.5
-			row.operator(op_meshtex_create.op.bl_idname, text="Create UV Mesh", icon_value = icon_get("op_meshtex_create"))
+		col = box.column(align=True)
+		row = col.row(align=True)
+		row.scale_y = 1.5
+		row.operator(op_meshtex_create.op.bl_idname, text="Create UV Mesh", icon_value = icon_get("op_meshtex_create"))
 
-			row = col.row(align=True)
-			row.operator(op_meshtex_trim.op.bl_idname, text="Trim", icon_value = icon_get("op_meshtex_trim"))
+		row = col.row(align=True)
+		row.operator(op_meshtex_trim.op.bl_idname, text="Trim", icon_value = icon_get("op_meshtex_trim"))
 
-			# Warning about trimmed mesh
-			if op_meshtex_trim_collapse.is_available():
-				row.operator(op_meshtex_trim_collapse.op.bl_idname, text="Collapse Trim", icon_value=icon_get("op_meshtex_trim_collapse"))
+		# Warning about trimmed mesh
+		if op_meshtex_trim_collapse.is_available():
+			row.operator(op_meshtex_trim_collapse.op.bl_idname, text="Collapse Trim", icon_value=icon_get("op_meshtex_trim_collapse"))
 
-			col = box.column(align=True)
-			row = col.row(align = True)
-			row.operator(op_meshtex_wrap.op.bl_idname, text="Wrap", icon_value = icon_get("op_meshtex_wrap"))
+		col = box.column(align=True)
+		row = col.row(align = True)
+		row.operator(op_meshtex_wrap.op.bl_idname, text="Wrap", icon_value = icon_get("op_meshtex_wrap"))
 
-			row = col.row(align = True)
-			if not utilities_meshtex.find_uv_mesh(bpy.context.selected_objects):
-				row.enabled = False
-			row.prop(tt_settings(), "meshtexture_wrap", text="Wrap")
+		row = col.row(align = True)
+		if not utilities_meshtex.find_uv_mesh(bpy.context.selected_objects):
+			row.enabled = False
+		row.prop(tt_settings(), "meshtexture_wrap", text="Wrap")
 
 		col = box.column(align=True)
 		row = col.row(align=True)
@@ -1579,8 +1563,7 @@ def menu_IMAGE_uvs(self, context):
 	layout.operator(op_uv_crop.op.bl_idname, text="Crop", icon_value = icon_get("op_uv_crop"))
 	layout.operator(op_uv_fill.op.bl_idname, text="Fill", icon_value = icon_get("op_uv_fill"))
 	layout.operator(op_uv_unwrap.op.bl_idname, text="Unwrap", icon_value = icon_get("op_uv_unwrap"))
-	if settings.bversion >= 3.2:
-		layout.operator(op_relax.op.bl_idname, text="Relax", icon_value = icon_get("op_relax"))
+	layout.operator(op_relax.op.bl_idname, text="Relax", icon_value = icon_get("op_relax"))
 
 	layout.separator()
 	for text, is_vertical, icon in (("Sort H", False, "op_island_align_sort_h"), ("Sort V", True, "op_island_align_sort_v")):
@@ -1619,26 +1602,22 @@ def menu_IMAGE_select(self, context):
 	layout.operator(op_select_islands_overlap.op.bl_idname, text="Overlap", icon_value = icon_get("op_select_islands_overlap"))
 	layout.operator(op_select_zero.op.bl_idname, text="Zero Area", icon_value = icon_get("op_select_zero"))
 	layout.operator(op_select_islands_flipped.op.bl_idname, text="Flipped", icon_value = icon_get('op_select_islands_flipped'))
-	if settings.bversion >= 3.2:
-		layout.operator(op_select_islands_outline.op.bl_idname, text="Outline", icon_value = icon_get("op_select_islands_outline"))
+	layout.operator(op_select_islands_outline.op.bl_idname, text="Outline", icon_value = icon_get("op_select_islands_outline"))
 
 def menu_IMAGE_MT_image(self, context):
 	layout = self.layout
 	layout.separator()
 	layout.operator(op_texture_reload_all.op.bl_idname, text="Reload Textures", icon_value = icon_get("op_texture_reload_all"))
-	if settings.bversion >= 3.0:
-		layout.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
-		layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map Cleanup", icon = 'TRASH')
-		layout.operator(op_texture_preview.op.bl_idname, text = "Preview Texture", icon_value = icon_get("op_texture_preview"))
-		layout.operator(op_texture_preview_cleanup.op.bl_idname, text = "Preview Texture Cleanup", icon = 'TRASH')
+	layout.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
+	layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map Cleanup", icon = 'TRASH')
+	layout.operator(op_texture_preview.op.bl_idname, text = "Preview Texture", icon_value = icon_get("op_texture_preview"))
+	layout.operator(op_texture_preview_cleanup.op.bl_idname, text = "Preview Texture Cleanup", icon = 'TRASH')
 
 def menu_VIEW3D_MT_object(self, context):
 	self.layout.separator()
-	if settings.bversion >= 3.0:
-		self.layout.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
-		self.layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map Cleanup", icon = 'TRASH')
-	if settings.bversion >= 3.2:
-		self.layout.operator(op_meshtex_create.op.bl_idname, text="Create UV Mesh", icon_value = icon_get("op_meshtex_create"))
+	self.layout.operator(op_texel_checker_map.op.bl_idname, text ="Checker Map", icon_value = icon_get("op_texel_checker_map"))
+	self.layout.operator(op_texel_checker_map_cleanup.op.bl_idname, text ="Checker Map Cleanup", icon = 'TRASH')
+	self.layout.operator(op_meshtex_create.op.bl_idname, text="Create UV Mesh", icon_value = icon_get("op_meshtex_create"))
 	self.layout.operator(op_smoothing_uv_islands.op.bl_idname, text="Smooth by UV Islands", icon_value = icon_get("op_smoothing_uv_islands"))
 
 def menu_VIEW3D_MT_mesh_add(self, context):
@@ -1654,14 +1633,13 @@ def menu_VIEW3D_MT_uv_map(self, context):
 def menu_VIEW3D_MT_object_context_menu(self, context):
 	layout = self.layout
 	layout.separator()
-	if settings.bversion >= 3.2:
-		layout.operator(op_meshtex_create.op.bl_idname, text="Create UV Mesh", icon_value = icon_get("op_meshtex_create"))
-		# layout.operator(op_meshtex_trim.op.bl_idname, text="Trim", icon_value = icon_get("op_meshtex_trim"))
-		# # Warning about trimmed mesh
-		# if op_meshtex_trim_collapse.is_available():
-		# 	layout.operator(op_meshtex_trim_collapse.op.bl_idname, text="Collapse Trim", icon='CANCEL')
-		# layout.prop(context.scene.texToolsSettings, "meshtexture_wrap", text="Wrap")
-		# layout.operator(op_meshtex_wrap.op.bl_idname, text="Wrap", icon_value = icon_get("op_meshtex_wrap"))
+	layout.operator(op_meshtex_create.op.bl_idname, text="Create UV Mesh", icon_value = icon_get("op_meshtex_create"))
+	# layout.operator(op_meshtex_trim.op.bl_idname, text="Trim", icon_value = icon_get("op_meshtex_trim"))
+	# # Warning about trimmed mesh
+	# if op_meshtex_trim_collapse.is_available():
+	# 	layout.operator(op_meshtex_trim_collapse.op.bl_idname, text="Collapse Trim", icon='CANCEL')
+	# layout.prop(context.scene.texToolsSettings, "meshtexture_wrap", text="Wrap")
+	# layout.operator(op_meshtex_wrap.op.bl_idname, text="Wrap", icon_value = icon_get("op_meshtex_wrap"))
 	layout.operator(op_smoothing_uv_islands.op.bl_idname, text="Smooth by UV Islands", icon_value = icon_get("op_smoothing_uv_islands"))
 
 

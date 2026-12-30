@@ -64,6 +64,31 @@ class UVMaps(TestCase):
 		self.assertEqual(tuple(tt().size), (512, 128))
 		self.assertEqual(selected_uv_faces(obj), {0})
 
+	def test_texture_in_node_group(self):
+		"""A texture inside of node groups is found too, but one outside of them goes first."""
+		obj = patches()
+		obj.data.materials.append(new_material("m"))
+		tree = obj.material_slots[0].material.node_tree
+		for name in ("outer", "inner"):
+			group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
+			tree.nodes.new('ShaderNodeGroup').node_tree = group
+			tree = group
+		tree.nodes.new('ShaderNodeTexImage').image = bpy.data.images.new("inside", 64, 32)
+		# This lists the textures of the material, also the ones of the groups
+		activate(obj, mode='TEXTURE_PAINT')
+		activate(obj, mode='OBJECT')
+		tt().size = 128, 128
+		self.run_op('uv.textools_uv_size_get')
+		self.assertEqual(tuple(tt().size), (64, 32))
+		self.run_op('uv.textools_texel_density_get')
+		self.assertGreater(tt().texel_density, 0)
+
+		tree = obj.material_slots[0].material.node_tree
+		tree.nodes.new('ShaderNodeGroup')  # Without a node tree
+		tree.nodes.new('ShaderNodeTexImage').image = bpy.data.images.new("outside", 16, 8)
+		self.run_op('uv.textools_uv_size_get')
+		self.assertEqual(tuple(tt().size), (16, 8))
+
 	def test_active_tile_of_material(self):
 		"""Only the first material counts, but not empty slots."""
 		tt().UDIMs_source = 'OBJECT'

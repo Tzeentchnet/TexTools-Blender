@@ -4,7 +4,6 @@ import mathutils
 
 from ..utilities import utilities_uv
 from . import op_uv_crop
-from .. import settings
 from ..utilities.utilities_bbox import BBox
 
 
@@ -59,8 +58,8 @@ class op(bpy.types.Operator):
 			rotatable = abs(angle) > 0.00001
 			if rotatable:
 				prepivot = bpy.context.space_data.pivot_point
-				bpy.context.space_data.pivot_point = 'BOUNDING_BOX_CENTER' if settings.bversion >= 5.1 else 'CENTER'
-				if settings.bversion >= 5.2:  # Blender 5.0 and 5.1 rotate the other way
+				bpy.context.space_data.pivot_point = 'BOUNDING_BOX_CENTER' if bpy.app.version >= (5, 1) else 'CENTER'
+				if bpy.app.version >= (5, 2):  # Blender 5.0 and 5.1 rotate the other way
 					angle = -angle
 				bpy.ops.transform.rotate(value=angle)
 				bpy.context.space_data.pivot_point = prepivot

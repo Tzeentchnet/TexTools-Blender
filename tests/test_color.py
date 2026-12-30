@@ -44,6 +44,27 @@ class ColorID(TestCase):
 				self.assertEqual([f.index for f in edit_bmesh(obj).faces if f.select], [2])
 		prefs().bool_color_id_vertex_color_gamma = False
 
+	def test_vertex_colors_and_other_attributes(self):
+		"""The colors become the active ones, and the other attributes of the mesh stay as they are."""
+		tt().color_assign_mode = 'VERTEXCOLORS'
+		tt().color_ID_color_0 = (1, 0, 0)
+		obj = patches()
+		attributes, colors = obj.data.attributes, obj.data.color_attributes
+		attributes.new("mine", 'FLOAT', 'POINT')
+		layer = colors.new(name="painted", type='BYTE_COLOR', domain='CORNER')
+		layer.data.foreach_set('color', (1, 0, 0, 1) * 4 + (0, 0, 1, 1) * (len(layer.data) - 4))
+		attributes.active = attributes["mine"]
+		activate(obj)
+		self.run_op('uv.textools_color_assign', index=1)
+		self.assertEqual((attributes.active.name, colors.active_color.name), ("mine", "TexTools_colorID"))
+		self.assertEqual(colors[colors.render_color_index].name, "TexTools_colorID")
+
+		# Without them, the ones that are left count, although Blender 5.3 doesn't activate them
+		self.run_op('uv.textools_color_clear')
+		self.assertEqual([color.name for color in colors], ["painted"])
+		self.run_op('uv.textools_color_select_vertex', index=0)
+		self.assertEqual([face.index for face in edit_bmesh(obj).faces if face.select], [0])
+
 	def test_select_material_and_clear(self):
 		obj = patches()
 		activate(obj)

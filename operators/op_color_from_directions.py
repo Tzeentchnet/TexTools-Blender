@@ -113,8 +113,7 @@ def color_directions(self, obj):
 	for group in groups:
 		# # rebuild bmesh data (e.g. left edit mode previous loop)
 		bm = bmesh.from_edit_mesh(bpy.context.active_object.data)
-		if hasattr(bm.faces, "ensure_lookup_table"): 
-			bm.faces.ensure_lookup_table()
+		bm.faces.ensure_lookup_table()
 
 		# Select group
 		bpy.ops.mesh.select_all(action='DESELECT')

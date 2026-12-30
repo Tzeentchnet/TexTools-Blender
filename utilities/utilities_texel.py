@@ -1,6 +1,5 @@
 import bpy
 import bmesh
-import math
 import re
 import os
 
@@ -9,32 +8,31 @@ image_material_prefix = "TT_checker_"
 
 
 def get_object_texture_image(obj):
-	# Search in material & texture slots
-	for slot_mat in obj.material_slots:
-		material = slot_mat.material
-		if not material:
-			continue
+	for slot in obj.material_slots:
+		image = get_node_image(slot.material.node_tree) if slot.material else None
+		if image:
+			return image
+	return None
 
-		# Check if material uses Nodes
-		if getattr(material, 'node_tree', None):
-			for node in material.node_tree.nodes:
-				if node.bl_idname == 'ShaderNodeTexImage' and node.image:
-					return node.image
 
-		# Check legacy texture slots when running older Blender versions.
-		for slot_tex in getattr(material, 'texture_paint_slots', ()) or ():
-			if slot_tex and slot_tex.texture and hasattr(slot_tex.texture, 'image'):
-				return slot_tex.texture.image
+def get_node_image(tree):
+	"""First texture of a node tree. The ones inside of node groups only count if there is no other."""
+	nodes = tree.nodes if tree else ()
+	for node in nodes:
+		if node.bl_idname == 'ShaderNodeTexImage' and node.image:
+			return node.image
+	for node in nodes:
+		image = get_node_image(node.node_tree) if node.bl_idname == 'ShaderNodeGroup' else None
+		if image:
+			return image
 	return None
 
 
 
 def image_resize(image, size_x, size_y):
 	if image and image.source in {'FILE', 'GENERATED'}:
-		if hasattr(image, "generated_width"):
-			image.generated_width = int(size_x)
-		if hasattr(image, "generated_height"):
-			image.generated_height = int(size_y)
+		image.generated_width = int(size_x)
+		image.generated_height = int(size_y)
 		image.scale( int(size_x), int(size_y) )
 
 

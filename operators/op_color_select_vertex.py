@@ -1,5 +1,4 @@
 import bpy
-import bmesh
 from mathutils import Color
 
 from ..utilities import utilities_color

@@ -38,5 +38,4 @@ def removeuvs(self, context):
 	if index >= 0:
 		bpy.context.object.data.uv_layers.active_index = index
 		bpy.context.scene.texToolsSettings.uv_channel = str(index)
-		if hasattr(bpy.context.active_object.data.uv_layers[0], "active_render"):
-			bpy.context.active_object.data.uv_layers[0].active_render = True
+		bpy.context.active_object.data.uv_layers[0].active_render = True

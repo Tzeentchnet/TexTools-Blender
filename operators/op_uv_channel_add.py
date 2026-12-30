@@ -1,6 +1,5 @@
 import bpy
 
-from ..utilities import utilities_ui
 from ..utilities import utilities_uv
 
 
@@ -41,5 +40,4 @@ def adduvs(self, context):
 	index = len(bpy.context.object.data.uv_layers)-1
 	bpy.context.object.data.uv_layers.active_index = index
 	bpy.context.scene.texToolsSettings.uv_channel = str(index)
-	if hasattr(bpy.context.active_object.data.uv_layers[0], "active_render"):
-		bpy.context.active_object.data.uv_layers[0].active_render = True
+	bpy.context.active_object.data.uv_layers[0].active_render = True

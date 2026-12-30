@@ -7,7 +7,6 @@ from math import floor, pi
 from contextlib import contextmanager
 
 from . import utilities_color
-from . import utilities_ui
 from .. import settings
 from ..settings import tt_settings, prefs
 
@@ -263,7 +262,7 @@ def is_saved(image):
 		return False
 	if image.packed_file:
 		# Blender 5.0 and 5.1 make a 32 bit image darker if it was packed without having a file
-		return settings.bversion >= 5.2
+		return bpy.app.version >= (5, 2)
 	path = bpy.path.abspath(image.filepath_raw, library=image.library)
 	return all(os.path.isfile(path.replace('<UDIM>', str(tile.number))) for tile in image.tiles)
 
@@ -301,7 +300,7 @@ def has_srgb_values(image):
 	if 'sRGB' not in name or 'Linear' in name:
 		return False
 	# With 32 bits, see load_values
-	return not image.is_float or settings.bversion >= 5.2 and image.source == 'GENERATED'
+	return not image.is_float or bpy.app.version >= (5, 2) and image.source == 'GENERATED'
 
 
 def get_converted_pixels(image, size, use_srgb):
@@ -365,7 +364,7 @@ def write_image(image):
 			image.unpack(method='REMOVE')
 	if is_internal:
 		image.pack()
-	if settings.bversion >= 5.2 and image.is_float:
+	if bpy.app.version >= (5, 2) and image.is_float:
 		# Do it now, because there is no way to know what the image holds once it has new changes
 		load_values(image)
 
@@ -788,7 +787,7 @@ class BakeSet:
 			return f"{len(self.objects_cage)}x cage objects do not match {len(self.objects_low)}x low poly objects for '{self.name}'"
 
 		# Check for UV maps. Vertex colors don't need them, but without them Blender 5.0 crashes.
-		if is_color_target() and settings.bversion >= 5.1:
+		if is_color_target() and bpy.app.version >= (5, 1):
 			return ""
 		for obj in self.objects_low:
 			if len(obj.data.uv_layers) == 0:
@@ -805,9 +804,6 @@ def assign_vertex_color(obj):
 
 def setup_vertex_color_selection(obj):
 	layer = assign_vertex_color(obj)
-	if not layer:
-		print("This bake mode requires mesh color attributes.")
-		return
 
 	for polygon in obj.data.polygons:
 		utilities_color.set_polygon_color(layer, polygon, (0, 0, 0, 1))
@@ -824,9 +820,6 @@ def setup_vertex_color_dirty(obj):
 	bpy.ops.object.mode_set(mode='OBJECT')
 
 	layer = assign_vertex_color(obj)
-	if not layer:
-		print("This bake mode requires mesh color attributes.")
-		return
 
 	for polygon in obj.data.polygons:
 		utilities_color.set_polygon_color(layer, polygon, (1, 1, 1, 1))
@@ -848,9 +841,6 @@ def register_materials():
 
 def setup_vertex_color_id_material(obj, materials):
 	layer = assign_vertex_color(obj)
-	if not layer:
-		print("This bake mode requires mesh color attributes.")
-		return
 
 	if tt_settings().color_assign_mode == 'VERTEXCOLORS':
 		color_id = utilities_color.get_color_layer(obj.data, utilities_color.color_id_layer_name)
@@ -873,9 +863,6 @@ def setup_vertex_color_id_material(obj, materials):
 
 def setup_vertex_color_id_element(obj):
 	layer = assign_vertex_color(obj)
-	if not layer:
-		print("This bake mode requires mesh color attributes.")
-		return
 
 	# Collect elements
 	bm = bmesh.new()

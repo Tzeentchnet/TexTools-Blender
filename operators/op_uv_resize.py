@@ -224,19 +224,15 @@ def resize_image(context, mode, size_A, size_B):
 				# TexTools Image already exists
 				image = bpy.data.images[name_texture]
 				image.scale( int(size_B.x), int(size_B.y) )
-				if hasattr(image, "generated_width"):
-					image.generated_width = int(size_B.x)
-				if hasattr(image, "generated_height"):
-					image.generated_height = int(size_B.y)
+				image.generated_width = int(size_B.x)
+				image.generated_height = int(size_B.y)
 			else:
 				# Create new image
 				image = bpy.data.images.new(name_texture, width=int(size_B.x), height=int(size_B.y))
 				image.generated_color = (color.r, color.g, color.b, 1.0)
 				image.generated_type = 'BLANK'
-				if hasattr(image, "generated_width"):
-					image.generated_width = int(size_B.x)
-				if hasattr(image, "generated_height"):
-					image.generated_height = int(size_B.y)
+				image.generated_width = int(size_B.x)
+				image.generated_height = int(size_B.y)
 
 			# Assign in UV view
 			context.area.spaces.active.image = image

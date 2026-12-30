@@ -777,7 +777,7 @@ def setup_image(warnings, mode, name, size, sampling_scale, tiles, channel=None,
 
 
 	# Blender 5.0 and 5.1 load the file again when they start to bake, which would discard the changes made here
-	if keep_file and not tiles and not is_kept and not channel and settings.bversion >= 5.2:
+	if keep_file and not tiles and not is_kept and not channel and bpy.app.version >= (5, 2):
 		# Preserve the external linking of the existing image
 		image = previous_image
 		target = BakeImage(image, name, size, previous_image, previous_image.copy())

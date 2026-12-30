@@ -1,5 +1,4 @@
 import bpy
-import os
 
 from ..utilities import utilities_uv
 from ..utilities import paths
@@ -84,12 +83,8 @@ def assign_checker_map():
 
 def move_modifier_to_index(obj, modifier_name, index):
 	modifier_index = obj.modifiers.find(modifier_name)
-	if modifier_index < 0:
-		return
-	if hasattr(obj.modifiers, "move"):
+	if modifier_index >= 0:
 		obj.modifiers.move(modifier_index, index)
-	elif hasattr(bpy.ops.object, "modifier_move_to_index"):
-		bpy.ops.object.modifier_move_to_index(modifier=modifier_name, index=index)
 
 
 
