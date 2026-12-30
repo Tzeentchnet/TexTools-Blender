@@ -942,11 +942,10 @@ Technical notes:
 
 ### Support And Internal Operators
 
-These operators are registered by the extension but are primarily used by TexTools UI helpers or debugging paths.
+These operators are registered by the extension but are primarily used by TexTools UI helpers.
 
 | Button | Operator | Source | What it does |
 | --- | --- | --- | --- |
-| Debug | `uv.op_debug` | [__init__.py](../__init__.py) | Enables Blender debug display for mesh vertex indices and opens debug behavior used by the TexTools panel when Blender debug mode is active. |
 | Select Bake Set | `uv.op_select_bake_set` | [__init__.py](../__init__.py) | Selects the low, high, cage, and related objects that belong to a named bake set. |
 | Select Bake Type | `uv.op_select_bake_type` | [__init__.py](../__init__.py) | Selects bake objects by role, such as low, high, cage, float, or issue objects. |
 | Message | `ui.textools_popup` | [utilities_ui.py](../utilities/utilities_ui.py) | Shows a small popup message and reports that message to Blender's info log. |

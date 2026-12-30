@@ -295,23 +295,6 @@ class Panel_Preferences(AddonPreferences):
 		
 
 
-class UV_OT_op_debug(Operator):
-	bl_idname = "uv.op_debug"
-	bl_label = "Debug"
-	bl_description = "Open console and enable debug mode"
-
-	@classmethod
-	def poll(cls, context):
-		return True
-
-	def execute(self, context):
-		bpy.app.debug = True	# Debug Vertex indexies
-		bpy.context.object.data.show_extra_indices = True
-		bpy.app.debug_value = 1	#Set to Non '0
-		return {'FINISHED'}
-
-
-
 class UV_OT_op_select_bake_set(Operator):
 	bl_idname = "uv.op_select_bake_set"
 	bl_label = "Select Bake Set"
@@ -809,11 +792,6 @@ class UI_PT_Panel_Units(Panel):
 	def draw(self, context):
 		layout = self.layout
 		
-		if bpy.app.debug_value != 0:
-			row = layout.row()
-			row.alert =True
-			row.operator("uv.op_debug", text="DEBUG", icon="CONSOLE")
-		
 		#---------- Settings ------------
 		# row = layout.row()
 		col = layout.column(align=True)
@@ -1193,10 +1171,6 @@ class UI_PT_Panel_Bake(Panel):
 		# Bake Mode
 		if not has_modes:
 			col.template_icon_view(bpy.context.scene, "TT_bake_mode", scale=5.0, scale_popup=preferences.bake_mode_panel_scale)
-
-		if bpy.app.debug_value != 0:
-			row = col.row()
-			row.label(text=f"--> Mode: '{bpy.context.scene.TT_bake_mode}'")
 
 		# Optional Parameters
 		col.separator()
@@ -1708,7 +1682,6 @@ classes = (
 			op_uv_size_get.op,
 			op_uv_unwrap.op,
 			utilities_ui.op_popup,
-			UV_OT_op_debug,
 			UV_OT_op_select_bake_set,
 			UV_OT_op_select_bake_type,
 			TexToolsSettings,

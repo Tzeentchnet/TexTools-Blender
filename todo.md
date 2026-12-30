@@ -26,4 +26,3 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 ## Code Cleanup
 
 - [ ] **Split up [\_\_init\_\_.py](__init__.py).** Preferences, settings, panels, and menus share one file of 1,800 lines.
-- [ ] **Remove the debug mode.** If `bpy.app.debug_value` isn't 0, the panels show a **DEBUG** button and the identifier of the bake mode. The button (`uv.op_debug`) only turns on this same mode and Blender's own display of the mesh indices.
