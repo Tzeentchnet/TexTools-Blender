@@ -847,7 +847,7 @@ class BakeResults(BakeCase):
 		def draw():
 			Layout.names, Layout.pictures = [], []
 			with uv_editor():
-				load_addon().UI_PT_Panel_Bake.draw(types.SimpleNamespace(layout=Layout()), bpy.context)
+				sub('ui.panel_baking').UI_PT_Panel_Bake.draw(types.SimpleNamespace(layout=Layout()), bpy.context)
 			return Layout.names
 
 		projection = ['use_cage', 'bake_cage_extrusion', 'bake_ray_distance', 'bake_show_cage']

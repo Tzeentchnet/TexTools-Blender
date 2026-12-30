@@ -19,6 +19,18 @@ NUMBERS = {
 }
 
 
+def read_sources():
+	"""The code of the add-on, without comment lines"""
+	root = os.path.dirname(load_addon().__file__)
+	sources = []
+	for folder in ('', 'operators', 'ui', 'utilities'):
+		for name in os.listdir(os.path.join(root, folder)):
+			if name.endswith('.py'):
+				with open(os.path.join(root, folder, name), encoding='utf-8') as file:
+					sources.append(re.sub(r"(?m)^\s*#.*$", "", file.read()))
+	return sources
+
+
 class Lifecycle(TestCase):
 	def test_operators_registered(self):
 		module = load_addon()
@@ -53,7 +65,6 @@ class Lifecycle(TestCase):
 
 	def test_help_buttons(self):
 		"""They open the section of the manual about their panel."""
-		module = load_addon()
 		with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'manual.md'), encoding='utf-8') as file:
 			titles = re.findall(r'^## (.+)$', file.read(), re.MULTILINE)
 		buttons, labels = [], []
@@ -68,7 +79,9 @@ class Lifecycle(TestCase):
 
 			def label(self, text):
 				labels.append(text)
-		panels = [module.UI_PT_Panel_Layout, module.UI_PT_Panel_Bake, module.UI_PT_Panel_Colors, module.UI_PT_Panel_MeshTexture]
+		panels = [
+			sub('ui.panel_uv_layout').UI_PT_Panel_Layout, sub('ui.panel_baking').UI_PT_Panel_Bake,
+			sub('ui.panel_color_id').UI_PT_Panel_Colors, sub('ui.panel_mesh_uv_tools').UI_PT_Panel_MeshTexture]
 		try:
 			for visible in (True, False):
 				prefs().bool_help = visible
@@ -86,9 +99,9 @@ class Lifecycle(TestCase):
 
 	def test_names(self):
 		"""A tool has the name of its button, with more words if the panel or the menu explains the button. The manual lists both."""
-		module = load_addon()
-		with open(module.__file__, encoding='utf-8') as file:
-			calls = [node for node in ast.walk(ast.parse(file.read())) if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'operator']
+		calls = [
+			node for source in read_sources() for node in ast.walk(ast.parse(source))
+			if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'operator']
 		buttons = 0
 		for call in calls:
 			tool = re.fullmatch(r'(op_\w+)\.op\.bl_idname', ast.unparse(call.args[0]))
@@ -96,7 +109,7 @@ class Lifecycle(TestCase):
 			if tool and isinstance(text, (ast.Constant, ast.JoinedStr)):
 				text = ''.join(part.value for part in ast.walk(text) if isinstance(part, ast.Constant))
 				words = [word for word in re.findall(r'[A-Za-z]{2,}', text) if word not in ('CW', 'CCW')]
-				name = getattr(module, tool[1]).op.bl_label
+				name = sub('operators.' + tool[1]).op.bl_label
 				with self.subTest(button=text, name=name):
 					self.assertLessEqual(set(words), set(name.split()))
 				buttons += bool(words)
@@ -114,7 +127,7 @@ class Lifecycle(TestCase):
 
 	def test_layout_groups(self):
 		"""The groups of the UV Layout panel have the tools that the manual lists for them, and a closed group has no buttons."""
-		module = load_addon()
+		UI_PT_Panel_Layout = sub('ui.panel_uv_layout').UI_PT_Panel_Layout
 		with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'manual.md'), encoding='utf-8') as file:
 			section = file.read().split('\n## UV Layout\n')[1].split('\n### ')[0]
 		listed, group = {}, None
@@ -157,9 +170,9 @@ class Lifecycle(TestCase):
 		def draw(**options):
 			layout = Layout(**options)
 			panel = types.SimpleNamespace(layout=layout, **{
-				name: functools.partial(method, None) for name, method in vars(module.UI_PT_Panel_Layout).items()
+				name: functools.partial(method, None) for name, method in vars(UI_PT_Panel_Layout).items()
 				if name.startswith('draw_') and name != 'draw_header'})
-			module.UI_PT_Panel_Layout.draw(panel, bpy.context)
+			UI_PT_Panel_Layout.draw(panel, bpy.context)
 			return layout
 
 		layout = draw()
@@ -177,9 +190,7 @@ class Lifecycle(TestCase):
 
 	def test_icons_exist(self):
 		icons = sub('utilities.utilities_ui')
-		source = open(os.path.join(os.path.dirname(load_addon().__file__), "__init__.py"), encoding="utf8").read()
-		source = re.sub(r"(?m)^\s*#.*$", "", source)
-		used = set(re.findall(r"icon_get\([\"'](\w+)[\"']\)", source))
+		used = set(re.findall(r"icon_get\([\"'](\w+)[\"']\)", "\n".join(read_sources())))
 		self.assertGreater(len(used), 50)
 		self.assertEqual(used - set(icons.preview_icons), set())
 		for name, preview in icons.preview_icons.items():
@@ -187,19 +198,12 @@ class Lifecycle(TestCase):
 			self.assertTrue(any(preview.image_pixels), name)
 
 	def test_no_unused_files(self):
-		root = os.path.dirname(load_addon().__file__)
-		source = ""
-		for folder in (root, os.path.join(root, 'operators'), os.path.join(root, 'utilities')):
-			for name in os.listdir(folder):
-				if name.endswith('.py'):
-					with open(os.path.join(folder, name), encoding='utf-8') as file:
-						source += re.sub(r"(?m)^\s*#.*$", "", file.read())
-		names = set(re.findall(r"[\"']([\w.]+)[\"']", source))
+		names = set(re.findall(r"[\"']([\w.]+)[\"']", "\n".join(read_sources())))
 		icons = sub('utilities.utilities_ui')
 		corners = {f'op_extend_canvas_{corner}_active' for corner in ('TL', 'TR', 'BL', 'BR')}
 		self.assertEqual(set(icons.preview_icons) - names - corners, set())
 		self.assertEqual(set(icons.thumbnail_previews), set(sub('operators.op_bake').modes))
-		resources = os.path.join(root, 'assets', 'resources')
+		resources = sub('utilities.paths').RESOURCES_ROOT
 		self.assertEqual({name for name in os.listdir(resources) if '.' in name} - names, set())
 
 	def test_material_file(self):

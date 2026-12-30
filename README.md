@@ -39,6 +39,7 @@ TexTools is tested with Blender 5.0, 5.1, 5.2, and 5.3.
 This repository root is the Blender extension root. The extension manifest and registration entry point stay at the top level as `blender_manifest.toml` and `__init__.py`.
 
 - `operators/` contains TexTools operator modules.
+- `ui/` contains the panels, and what TexTools adds to the menus of Blender. `preferences.py` has the add-on's preferences, and `properties.py` the settings in each scene.
 - `utilities/` contains shared utility modules and path helpers, and `settings.py` the state that the modules share.
 - `assets/` contains icons, thumbnails, and bundled `.blend` resources.
 - `docs/` contains the documentation, `docs/ui/` its images, and [`docs/screenshots/`](docs/screenshots/README.md) the scripts that make them. They aren't included in the extension package.

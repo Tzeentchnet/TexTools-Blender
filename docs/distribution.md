@@ -59,7 +59,7 @@ Blender names the file after the ID and the version in the manifest, `dist/texto
 
 ## Package Contents
 
-The zip contains `blender_manifest.toml`, `__init__.py`, `settings.py`, `operators/`, `utilities/`, `assets/`, `LICENSE.txt`, and `README.md`.
+The zip contains `blender_manifest.toml`, `__init__.py`, `preferences.py`, `properties.py`, `settings.py`, `operators/`, `ui/`, `utilities/`, `assets/`, `LICENSE.txt`, and `README.md`.
 
 `paths_exclude_pattern` in `blender_manifest.toml` leaves out `docs/`, `tests/`, `dist/`, `__pycache__/`, backups of `.blend` files, and the hidden, zip, and Markdown files in the root, except for `README.md`. If you add a file or folder that users don't need, add it there too.
 

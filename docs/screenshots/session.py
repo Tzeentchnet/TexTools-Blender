@@ -42,8 +42,9 @@ def load_addon(open_panels=()):
 	module = importlib.util.module_from_spec(spec)
 	sys.modules[PACKAGE] = module
 	spec.loader.exec_module(module)
-	for name in ('Units', 'Layout', 'Bake', 'Colors', 'MeshTexture'):
-		getattr(module, 'UI_PT_Panel_' + name).bl_options = set() if name in open_panels else {'DEFAULT_CLOSED'}
+	for cls in module.classes:
+		if cls.__name__.startswith('UI_PT_Panel_'):
+			cls.bl_options = set() if cls.__name__.removeprefix('UI_PT_Panel_') in open_panels else {'DEFAULT_CLOSED'}
 	bpy.context.preferences.addons.new().module = PACKAGE
 	module.register()
 
