@@ -2,7 +2,7 @@
 
 What is new, changed, and fixed for users in each version of TexTools. For version 1.6.3 and earlier, see the [release notes](https://github.com/Tzeentchnet/TexTools-Blender/releases).
 
-## 1.7.0 (not released yet)
+## 1.7.0 (2026-12-29)
 
 TexTools 1.7.0 can pack several maps into one image, bake to vertex colors, and show the cage of a bake in the 3D View. It also has new UV tools, and repairs several tools in Blender 5.0 and 5.1.
 
