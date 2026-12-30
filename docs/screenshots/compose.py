@@ -180,7 +180,7 @@ def panel_textools():
 
 @image('panel-uv-layout', 'layout_panel')
 def panel_uv_layout():
-	return numbered_panel('panel_layout', 40, 911, [138, 248, 344, 400, 441, 510, 630, 750, 846])
+	return capture('panel_layout').crop((11, 40, 380, 1070))
 
 
 @image('panel-baking', 'bake')

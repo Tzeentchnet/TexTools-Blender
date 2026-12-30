@@ -28,7 +28,7 @@ SCENES = {  # Size of the Blender window. None runs without a window.
 	'bake_samples': None,
 	'color_id': (1500, 1050),
 	'install': (1700, 1250),
-	'layout_panel': (1700, 1250),
+	'layout_panel': (1700, 1323),
 	'mesh_uv_tools': (1500, 1050),
 	'model_tools': (1500, 900),
 	'overview': (2100, 1180),

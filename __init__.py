@@ -680,10 +680,10 @@ class TexToolsSettings(PropertyGroup):
 		default = False
 	)
 	align_mode : EnumProperty(items= 
-		[('SELECTION', 'Selection', 'Align selected islands to the selection limits'), 
-		('CANVAS', 'Canvas', 'Align selected islands to the canvas margins'), 
-		('CURSOR', 'Cursor', 'Align selected islands to the cursor position')], 
-		name = "Mode", 
+		[('SELECTION', 'Selection', 'Align to the limits of the selection', 'RESTRICT_SELECT_OFF', 0), 
+		('CANVAS', 'Canvas', 'Align to the borders of the UV area or the active UDIM tile', 'IMAGE_BACKGROUND', 1), 
+		('CURSOR', 'Cursor', 'Align to the 2D cursor', 'PIVOT_CURSOR', 2)], 
+		name = "Align To", 
 		default = 'SELECTION'
 	)
 	texel_get_mode : EnumProperty(items= 
@@ -923,156 +923,116 @@ class UI_PT_Panel_Layout(Panel):
 		draw_help(row, "uv-layout")
 		row.label(text ="UV Layout")
 
-	# def draw_header(self, _):
-	# 	layout = self.layout
-	# 	layout.label(text="", icon_value=icon("logo"))
-
 	def draw(self, context):
-		layout = self.layout
-		
-		if bpy.app.debug_value != 0:
-			pass
-			# col = layout.column(align=True)
-			# col.alert = True
-			# row = col.row(align=True)
-			# row.operator(op_island_mirror.op.bl_idname, text="Mirror", icon_value = icon_get("op_island_mirror")).is_stack = False
-			# row.operator(op_island_mirror.op.bl_idname, text="Stack", icon_value = icon_get("op_island_mirror")).is_stack = True
-
-		#---------- Layout ------------
-		# layout.label(text="Layout")
-		
-		box = layout.box()
-		col = box.column(align=True)
+		for name, draw_tools in (
+				("Align", self.draw_align),
+				("Arrange", self.draw_arrange),
+				("Unwrap", self.draw_unwrap),
+				("Shape", self.draw_shape),
+				("Texel Density", self.draw_texel_density),
+				("Select", self.draw_select)):
+			header, body = self.layout.panel("textools_layout_" + name.lower().replace(' ', '_'))
+			header.label(text=name)
+			if body:	# None if the group is closed
+				draw_tools(body.column(align=True))
 
 
+	def draw_align(self, col):
 		row = col.row(align=True)
-		row.operator(op_uv_crop.op.bl_idname, text="Crop", icon_value = icon_get("op_uv_crop"))
-		row.operator(op_uv_fill.op.bl_idname, text="Fill", icon_value = icon_get("op_uv_fill"))
-
-
+		row.operator(op_align.op.bl_idname, text="↖", icon_value = icon_get("op_align_topleft")).direction = "topleft"
+		row.operator(op_align.op.bl_idname, text="↑", icon_value = icon_get("op_align_top")).direction = "top"
+		row.operator(op_align.op.bl_idname, text="↗", icon_value = icon_get("op_align_topright")).direction = "topright"
 		row = col.row(align=True)
-		row.operator(op_island_align_edge.op.bl_idname, text="Align Edge", icon_value = icon_get("op_island_align_edge"))
-		
+		row.operator(op_align.op.bl_idname, text="← ", icon_value = icon_get("op_align_left")).direction = "left"
+		row.operator(op_align.op.bl_idname, text="+", icon_value = icon_get("op_align_center")).direction = "center"
+		row.operator(op_align.op.bl_idname, text=" →", icon_value = icon_get("op_align_right")).direction = "right"
 		row = col.row(align=True)
-		row.operator(op_island_align_world.op.bl_idname, text="Align World", icon_value = icon_get("op_island_align_world"))
-
-			
-		col.separator()
-		
-		col_tr = col.column(align=True)
-		
-		row = col_tr.row(align=True)
-		col = row.column(align=True)
-		# col.label(text="")
-		col.operator(op_align.op.bl_idname, text="↖", icon_value = icon_get("op_align_topleft")).direction = "topleft"
-		col.operator(op_align.op.bl_idname, text="← ", icon_value = icon_get("op_align_left")).direction = "left"
-		col.operator(op_align.op.bl_idname, text="↙", icon_value = icon_get("op_align_bottomleft")).direction = "bottomleft"
-		
-		col = row.column(align=True)
-		col.operator(op_align.op.bl_idname, text="↑", icon_value = icon_get("op_align_top")).direction = "top"
-		col.operator(op_align.op.bl_idname, text="+", icon_value = icon_get("op_align_center")).direction = "center"
-		col.operator(op_align.op.bl_idname, text="↓", icon_value = icon_get("op_align_bottom")).direction = "bottom"
-
-		col = row.column(align=True)
-		# col.label(text="")
-		col.operator(op_align.op.bl_idname, text="↗", icon_value = icon_get("op_align_topright")).direction = "topright"
-		col.operator(op_align.op.bl_idname, text=" →", icon_value = icon_get("op_align_right")).direction = "right"
-		col.operator(op_align.op.bl_idname, text="↘", icon_value = icon_get("op_align_bottomright")).direction = "bottomright"
-
-		row_tr = col_tr.row(align=True)
-		col = row_tr.column(align=True)
-		col.scale_x = 0.5
+		row.operator(op_align.op.bl_idname, text="↙", icon_value = icon_get("op_align_bottomleft")).direction = "bottomleft"
+		row.operator(op_align.op.bl_idname, text="↓", icon_value = icon_get("op_align_bottom")).direction = "bottom"
+		row.operator(op_align.op.bl_idname, text="↘", icon_value = icon_get("op_align_bottomright")).direction = "bottomright"
 		row = col.row(align=True)
 		row.operator(op_align.op.bl_idname, text="—", icon_value = icon_get("op_align_horizontal")).direction = "horizontal"
 		row.operator(op_align.op.bl_idname, text="|", icon_value = icon_get("op_align_vertical")).direction = "vertical"
-		col = row_tr.column(align=True)
-		col.prop(tt_settings(), "align_mode", text="", expand=False)
+		row.prop(tt_settings(), "align_mode", expand=True, icon_only=True)
 
-		col_tr.separator()
-		row = col_tr.row(align=True)
+		col.separator()
+		row = col.row(align=True)
+		row.operator(op_island_align_edge.op.bl_idname, text="Align Edge", icon_value = icon_get("op_island_align_edge"))
+		row.operator(op_island_align_world.op.bl_idname, text="Align World", icon_value = icon_get("op_island_align_world"))
+		row = col.row(align=True)
 		row.operator(op_island_rotate_90.op.bl_idname, text="90° CCW", icon_value = icon_get("op_island_rotate_90_left")).angle = -math.pi / 2
 		row.operator(op_island_rotate_90.op.bl_idname, text="90° CW", icon_value = icon_get("op_island_rotate_90_right")).angle = math.pi / 2
-		row = col_tr.row(align=True)
+		row = col.row(align=True)
 		row.operator(op_island_mirror.op.bl_idname, text="Mirror H", icon_value = icon_get("op_island_mirror_H")).is_vertical = False
 		row.operator(op_island_mirror.op.bl_idname, text="Mirror V", icon_value = icon_get("op_island_mirror_V")).is_vertical = True
 
-		col = box.column(align=True)
+
+	def draw_arrange(self, col):
+		row = col.row(align=True)
+		row.operator(op_uv_crop.op.bl_idname, text="Crop", icon_value = icon_get("op_uv_crop"))
+		row.operator(op_uv_fill.op.bl_idname, text="Fill", icon_value = icon_get("op_uv_fill"))
 		row = col.row(align=True)
 		op = row.operator(op_island_align_sort.op.bl_idname, text="Sort H", icon_value = icon_get("op_island_align_sort_h"))
 		op.is_vertical = False
 		op.padding = utilities_ui.get_padding()
-		
 		op = row.operator(op_island_align_sort.op.bl_idname, text="Sort V", icon_value = icon_get("op_island_align_sort_v"))
 		op.is_vertical = True
 		op.padding = utilities_ui.get_padding()
-
-		aligned = box.row(align=True)
-		col = aligned.column(align=True)
-
 		row = col.row(align=True)
 		row.operator(op_island_centralize.op.bl_idname, text="Centralize", icon_value = icon_get("op_island_centralize"))
 		row.operator(op_randomize.op.bl_idname, text="Randomize", icon_value = icon_get("op_randomize"))
 
-		col.separator()
-
 		row = col.row(align=True)
-		row.operator(op_island_straighten_edge_loops.op.bl_idname, text="Straighten", icon_value = icon_get("op_island_straighten_edge_loops"))
-		row.operator(op_rectify.op.bl_idname, text="Rectify", icon_value = icon_get("op_rectify"))
+		row.label(text="Move 1 Tile")
+		for icon, axis, distance in (('TRIA_LEFT', 'X', -1), ('TRIA_DOWN', 'Y', -1), ('TRIA_UP', 'Y', 1), ('TRIA_RIGHT', 'X', 1)):
+			op = row.operator("uv.move_on_axis", text="", icon=icon)
+			op.type = 'UDIM'
+			op.axis = axis
+			op.distance = distance
 
+
+	def draw_unwrap(self, col):
 		split = col.split(factor=0.75, align=True)
 		split.operator(op_uv_unwrap.op.bl_idname, text="Unwrap", icon_value = icon_get("op_uv_unwrap")).axis = ''
 		row = split.row(align=True)
 		row.operator(op_uv_unwrap.op.bl_idname, text="U").axis = "x"
 		row.operator(op_uv_unwrap.op.bl_idname, text="V").axis = "y"
-		
-		if settings.bversion >= 3.2:
-			row = col.row(align=True)
-			row.scale_y = 1.25
-			row.operator(op_relax.op.bl_idname, text="Relax", icon_value = icon_get("op_relax"))
-
-		col.separator()
-		if settings.bversion >= 3.2:
-			col.operator(op_stitch.op.bl_idname, text="Stitch", icon_value = icon_get("op_meshtex_trim_collapse"))
-		col.operator(op_edge_split_bevel.op.bl_idname, text="Split Sharp Edges", icon = 'MOD_EDGESPLIT')
-		col.operator(op_unwrap_edge_peel.op.bl_idname, text="Edge Peel", icon_value = icon_get("op_unwrap_edge_peel"))
 		row = col.row(align=True)
-		row.scale_y = 1.5
+		row.operator(op_unwrap_edge_peel.op.bl_idname, text="Edge Peel", icon_value = icon_get("op_unwrap_edge_peel"))
 		row.operator(op_unwrap_faces_iron.op.bl_idname, text="Iron Faces", icon_value = icon_get("op_unwrap_faces_iron"))
 
-		col.separator()
 
-		# col = box.column(align=True)
+	def draw_shape(self, col):
+		row = col.row(align=True)
+		row.operator(op_island_straighten_edge_loops.op.bl_idname, text="Straighten", icon_value = icon_get("op_island_straighten_edge_loops"))
+		row.operator(op_rectify.op.bl_idname, text="Rectify", icon_value = icon_get("op_rectify"))
+		row = col.row(align=True)
+		row.operator(op_relax.op.bl_idname, text="Relax", icon_value = icon_get("op_relax"))
+		row.operator(op_stitch.op.bl_idname, text="Stitch", icon_value = icon_get("op_meshtex_trim_collapse"))
+		col.operator(op_edge_split_bevel.op.bl_idname, text="Split Sharp Edges", icon = 'MOD_EDGESPLIT')
+
+
+	def draw_texel_density(self, col):
 		row = col.row(align=True)
 		row.label(text="" , icon_value = icon_get("texel_density"))
 		row.separator()
 		row.prop(tt_settings(), "texel_density", text="")
-
 		row = col.row(align=True)
 		row.operator(op_texel_density_get.op.bl_idname, text="Pick", icon = 'EYEDROPPER')
 		row.prop(tt_settings(), "texel_get_mode", text = "", expand=False)
-
 		row = col.row(align=True)
 		row.operator(op_texel_density_set.op.bl_idname, text="Apply", icon = 'FACESEL')
 		row.prop(tt_settings(), "texel_set_mode", text = "", expand=False)
 
-		#---------- Selection ----------
 
-		# box = layout.box()
-		# box.label(text="Select")
-		# col = box.column(align=True)
-		col.separator()
-
+	def draw_select(self, col):
 		row = col.row(align=True)
 		row.operator(op_select_islands_identical.op.bl_idname, text="Similar", icon_value = icon_get("op_select_islands_identical"))
 		row.operator(op_select_islands_overlap.op.bl_idname, text="Overlap", icon_value = icon_get("op_select_islands_overlap"))
-
 		row = col.row(align=True)
 		row.operator(op_select_zero.op.bl_idname, text="Zero Area", icon_value = icon_get("op_select_zero"))
 		row.operator(op_select_islands_flipped.op.bl_idname, text="Flipped", icon_value = icon_get('op_select_islands_flipped'))
-
-		if settings.bversion >= 3.2:
-			row = col.row(align=True)
-			row.operator(op_select_islands_outline.op.bl_idname, text="Outline", icon_value = icon_get("op_select_islands_outline"))
+		col.operator(op_select_islands_outline.op.bl_idname, text="Outline", icon_value = icon_get("op_select_islands_outline"))
 
 
 

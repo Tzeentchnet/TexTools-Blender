@@ -1,4 +1,5 @@
 import ast
+import functools
 import re
 import types
 import warnings
@@ -110,6 +111,69 @@ class Lifecycle(TestCase):
 		with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'manual.md'), encoding='utf-8') as file:
 			rows = re.findall(r'^\| (?:[^|]*<br>\*)?([^|]*?)\*? \| `(u[vi]\.\w+)` \|', file.read(), re.MULTILINE)
 		self.assertEqual({identifier: name for name, identifier in rows}, names)
+
+	def test_layout_groups(self):
+		"""The groups of the UV Layout panel have the tools that the manual lists for them, and a closed group has no buttons."""
+		module = load_addon()
+		with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'manual.md'), encoding='utf-8') as file:
+			section = file.read().split('\n## UV Layout\n')[1].split('\n### ')[0]
+		listed, group = {}, None
+		for name, tools in re.findall(r'^\| (?:\*\*(.+?)\*\* )?\| (.+?) \|', section, re.MULTILINE):
+			group = name or group
+			listed.setdefault(group, set()).update(tools.split(', '))
+
+		class Layout:
+			"""Records the texts in each group"""
+			def __init__(self, closed=()):
+				self.groups, self.closed, self.identifiers = {}, closed, []
+
+			def panel(self, identifier, **_):
+				self.identifiers.append(identifier)
+				return types.SimpleNamespace(label=self.open_group), None if len(self.identifiers) in self.closed else self
+
+			def open_group(self, text):
+				self.groups[text] = []
+
+			def column(self, **_):
+				return self
+
+			row = split = column
+
+			def operator(self, name, text, **_):
+				if name != 'uv.textools_align' and text:
+					list(self.groups.values())[-1].append(text)
+				self.calls = getattr(self, 'calls', []) + [(name, types.SimpleNamespace())]
+				return self.calls[-1][1]
+
+			def label(self, text, **_):
+				if text:
+					list(self.groups.values())[-1].append(text)
+
+			def prop(self, *_, **__):
+				pass
+
+			separator = prop
+
+		def draw(**options):
+			layout = Layout(**options)
+			panel = types.SimpleNamespace(layout=layout, **{
+				name: functools.partial(method, None) for name, method in vars(module.UI_PT_Panel_Layout).items()
+				if name.startswith('draw_') and name != 'draw_header'})
+			module.UI_PT_Panel_Layout.draw(panel, bpy.context)
+			return layout
+
+		layout = draw()
+		self.assertEqual(list(layout.groups), list(listed))
+		listed['Align'].remove("Align arrows")
+		self.assertEqual({name: set(tools) for name, tools in layout.groups.items()}, listed)
+		self.assertEqual(len(set(layout.identifiers)), 6, "Two groups would open and close together")
+		directions = [button.direction for name, button in layout.calls if name == 'uv.textools_align']
+		self.assertEqual(len(set(directions)), 11)
+		moves = {(button.type, button.axis, button.distance) for name, button in layout.calls if name == 'uv.move_on_axis'}
+		self.assertEqual(moves, {('UDIM', axis, distance) for axis in 'XY' for distance in (-1, 1)})
+
+		closed = draw(closed=(2, 5)).groups
+		self.assertEqual([name for name, tools in closed.items() if not tools], ["Arrange", "Texel Density"])
 
 	def test_icons_exist(self):
 		icons = sub('utilities.utilities_ui')

@@ -109,28 +109,43 @@ Images with unsaved changes, such as new bakes, stay as they are. To go back to 
 
 ## UV Layout
 
-![The UV Layout panel with numbered areas](ui/panel-uv-layout.png)
+The tools are in six groups. Click the name of a group to close or open it. Blender saves this with the file.
 
-| | Tools | Section |
+![The UV Layout panel with its six groups](ui/panel-uv-layout.png)
+
+| Group | Tools | Section |
 | --- | --- | --- |
-| 1 | Crop, Fill, Align Edge, Align World | [Crop and Fill](#crop-and-fill), [Rotate islands to match](#rotate-islands-to-match-an-edge-or-the-world) |
-| 2 | Align arrows | [Align islands or vertices](#align-islands-or-vertices) |
-| 3 | 90° CCW, 90° CW, Mirror H, Mirror V | [Rotate and mirror](#rotate-and-mirror) |
-| 4 | Sort H, Sort V | [Sort islands](#sort-islands) |
-| 5 | Centralize, Randomize | [Centralize and Randomize](#centralize-and-randomize) |
-| 6 | Straighten, Rectify, Unwrap, Relax | [Straighten a grid](#straighten-a-grid), [Unwrap and Relax](#unwrap-and-relax) |
-| 7 | Stitch, Split Sharp Edges, Edge Peel, Iron Faces | [Stitch](#stitch-islands), [Split sharp edges](#split-sharp-edges), [Edge Peel](#unwrap-a-pipe-with-edge-peel), [Iron Faces](#merge-faces-with-iron-faces) |
-| 8 | Texel density | [Match the texel density](#match-the-texel-density) |
-| 9 | Similar, Overlap, Zero Area, Flipped, Outline | [Find islands](#find-islands) |
+| **Align** | Align arrows | [Align islands or vertices](#align-islands-or-vertices) |
+| | Align Edge, Align World | [Rotate islands to match](#rotate-islands-to-match-an-edge-or-the-world) |
+| | 90° CCW, 90° CW, Mirror H, Mirror V | [Rotate and mirror](#rotate-and-mirror) |
+| **Arrange** | Crop, Fill | [Crop and Fill](#crop-and-fill) |
+| | Sort H, Sort V | [Sort islands](#sort-islands) |
+| | Centralize, Randomize | [Centralize and Randomize](#centralize-and-randomize) |
+| | Move 1 Tile | [Move islands by a tile](#move-islands-by-a-tile) |
+| **Unwrap** | Unwrap, U, V | [Unwrap the selection](#unwrap-the-selection) |
+| | Edge Peel | [Unwrap a pipe](#unwrap-a-pipe-with-edge-peel) |
+| | Iron Faces | [Merge faces](#merge-faces-with-iron-faces) |
+| **Shape** | Straighten, Rectify | [Straighten a grid](#straighten-a-grid) |
+| | Relax | [Relax distorted UVs](#relax-distorted-uvs) |
+| | Stitch | [Stitch islands](#stitch-islands) |
+| | Split Sharp Edges | [Split sharp edges](#split-sharp-edges) |
+| **Texel Density** | Pick, Apply | [Match the texel density](#match-the-texel-density) |
+| **Select** | Similar, Overlap, Zero Area, Flipped, Outline | [Find islands](#find-islands) |
 
-### Crop And Fill
+### Align Islands Or Vertices
 
-Select the UVs and click one of these buttons to fit them to the 0-1 area.
+The nine arrow buttons and the two centerline buttons (**—** and **|**) move the selection to a side, a corner, or the center. The UV select mode decides what moves:
 
-- **Crop** keeps the proportions.
-- **Fill** stretches the selection over the whole area. Enable **Align** in its options to rotate the selection first for a tighter fit.
+- In **face** or **island** select mode, whole islands move and keep their shape.
+- In **vertex** or **edge** select mode, each vertex moves by itself, which flattens the selection onto a line.
 
-![The same islands before, after Crop, and after Fill](ui/crop-fill.png)
+![Islands before and after aligning them to the bottom](ui/align.png)
+
+The three icons next to the centerline buttons set the target. From left to right:
+
+- **Selection**: the limits of the selection.
+- **Canvas**: the borders of the 0-1 area or the active UDIM tile.
+- **Cursor**: the 2D cursor.
 
 ### Rotate Islands To Match An Edge Or The World
 
@@ -146,24 +161,18 @@ Select the UVs and click one of these buttons to fit them to the 0-1 area.
 
 ![Three islands before and after Align World](ui/align-world.png)
 
-### Align Islands Or Vertices
-
-The nine arrow buttons and the two centerline buttons (**—** and **|**) move the selection to a side, a corner, or the center. The UV select mode decides what moves:
-
-- In **face** or **island** select mode, whole islands move and keep their shape.
-- In **vertex** or **edge** select mode, each vertex moves by itself, which flattens the selection onto a line.
-
-![Islands before and after aligning them to the bottom](ui/align.png)
-
-The list next to the buttons sets the target:
-
-- **Selection**: the limits of the selection.
-- **Canvas**: the borders of the 0-1 area or the active UDIM tile.
-- **Cursor**: the 2D cursor.
-
 ### Rotate And Mirror
 
 **90° CCW** and **90° CW** rotate the selection. **Mirror H** and **Mirror V** flip it.
+
+### Crop And Fill
+
+Select the UVs and click one of these buttons to fit them to the 0-1 area.
+
+- **Crop** keeps the proportions.
+- **Fill** stretches the selection over the whole area. Enable **Align** in its options to rotate the selection first for a tighter fit.
+
+![The same islands before, after Crop, and after Fill](ui/crop-fill.png)
 
 ### Sort Islands
 
@@ -187,6 +196,37 @@ A long row can go past the border of the UV area. Use **Crop** to bring it back.
 
 **Per Face** treats every face as an island. **Within Image Bounds** centers each island in the UV area first and then moves it only as far as it fits, so the previous layout is lost.
 
+### Move Islands By A Tile
+
+The four arrows next to **Move 1 Tile** move the selection to the UV tile next to it. A repeating texture looks the same there.
+
+This helps to bake a model whose parts share the same UVs. Select the islands, click **Overlap**, and move the duplicates out of the 0-1 area, so that only one island of each stack is baked. Move them back afterwards.
+
+It is Blender's own tool, **UV > Move on Axis**. With the mouse over the UV Editor, the number pad keys 4, 6, 2, and 8 do the same. Hold **Shift** to move by one pixel, or **Ctrl** to move by one step of the grid.
+
+### Unwrap The Selection
+
+**Unwrap** unwraps only the selected UVs. The rest of the island stays where it is, so leave the UVs that you want to keep unselected. Pins on selected UVs are ignored. **U** and **V** move the UVs along that axis only.
+
+### Unwrap A Pipe With Edge Peel
+
+1. In the 3D View, choose edge select mode.
+2. Select one edge that runs along the pipe. TexTools extends it to the whole loop and places the seam there.
+3. Click **Edge Peel**.
+
+![A pipe with one selected edge and its UVs after Edge Peel](ui/edge-peel.png)
+
+No faces may be selected. To unwrap several pipes at once, select one edge on each of them.
+
+### Merge Faces With Iron Faces
+
+1. In the 3D View, select neighboring faces.
+2. Click **Iron Faces**. The faces become a single island.
+
+![The steps of a staircase as separate islands and as one island after Iron Faces](ui/iron-faces.png)
+
+The new island is placed over the existing ones. Run **UV > Pack Islands** afterwards.
+
 ### Straighten A Grid
 
 **Rectify** turns selected quads into a regular grid. It suits belts, roads, trims, and pipes.
@@ -209,9 +249,7 @@ Only faces with four sides become part of the grid. If its lines don't run strai
 
 ![A wavy island before and after Straighten, with the selected border in orange](ui/straight.png)
 
-### Unwrap And Relax
-
-**Unwrap** unwraps only the selected UVs. The rest of the island stays where it is, so leave the UVs that you want to keep unselected. Pins on selected UVs are ignored. **U** and **V** move the UVs along that axis only.
+### Relax Distorted UVs
 
 **Relax** evens out distorted UVs without a new unwrap. Raise **Iterations** in its options, or click it again, for a stronger effect.
 
@@ -242,25 +280,6 @@ A baked normal map needs some space between the two sides of a sharp edge. Other
 Only edges that are marked as sharp count. To mark more, select them in the 3D View and choose **Edge > Mark Sharp**. Edges that are already apart in the UVs stay as they are.
 
 The faces next to a gap get a little smaller. If they are too small for the whole gap, it gets narrower there and a message tells you. To have all the islands at the same scale instead, mark the edges as seams, unwrap, and pack the islands.
-
-### Unwrap A Pipe With Edge Peel
-
-1. In the 3D View, choose edge select mode.
-2. Select one edge that runs along the pipe. TexTools extends it to the whole loop and places the seam there.
-3. Click **Edge Peel**.
-
-![A pipe with one selected edge and its UVs after Edge Peel](ui/edge-peel.png)
-
-No faces may be selected. To unwrap several pipes at once, select one edge on each of them.
-
-### Merge Faces With Iron Faces
-
-1. In the 3D View, select neighboring faces.
-2. Click **Iron Faces**. The faces become a single island.
-
-![The steps of a staircase as separate islands and as one island after Iron Faces](ui/iron-faces.png)
-
-The new island is placed over the existing ones. Run **UV > Pack Islands** afterwards.
 
 ### Match The Texel Density
 
@@ -756,6 +775,7 @@ This section lists the registered operators, for scripts, shortcuts, and develop
 **Related Blender tools**
 
 - Similar: Align overlaps with `bpy.ops.uv.align`; TexTools adds preset directions and multi-object workflow handling.
+- The same: Move 1 Tile runs `bpy.ops.uv.move_on_axis`, without a TexTools operator.
 - Similar: Crop, Fill, and Centralize overlap with `bpy.ops.uv.pack_islands` plus transform scaling; TexTools adds fixed 0-1 framing, UDIM-aware placement, and fit presets.
 - Similar: Relax overlaps with Blender's UV relax and `bpy.ops.uv.minimize_stretch` style workflows; TexTools exposes iterative smoothing and area preservation in one operator.
 - Similar: Unwrap overlaps with `bpy.ops.uv.unwrap`; TexTools keeps the unselected region in place and can limit the result to the U or V axis.

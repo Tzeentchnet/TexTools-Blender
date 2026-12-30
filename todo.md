@@ -15,10 +15,6 @@ The list comes from an audit of the add-on in December 2026 and from the open is
 - [ ] **Consider removing SSS Color.** It gives the same result as Base Color.
 - [ ] **Keep UDIM images when Clear Image is off.** It only works with normal images now. Blender can bake into the existing tiles, but there is no way to copy a tiled image first, so a failed bake would damage it. Before Blender 5.2, the changes that aren't saved yet would also be lost. Pack Channels has the same limit.
 
-## Interface And Documentation
-
-- [ ] **Regroup the UV Layout panel**, and add a Move mode to the align buttons ([#240](https://github.com/franMarz/TexTools-Blender/issues/240), [#242](https://github.com/franMarz/TexTools-Blender/issues/242)).
-
 ## Tests And Releases
 
 - [ ] **Run the tests on GitHub** for each push, on every supported Blender version.
