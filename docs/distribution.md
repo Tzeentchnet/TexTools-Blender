@@ -1,6 +1,6 @@
 # Distribution
 
-This document describes how to build, test, and publish TexTools as a Blender extension zip. GitHub runs the tests, but releases are made by hand. An [outline for a release workflow](#proposed-release-workflow) is at the end.
+This document describes how to build, test, and publish TexTools as a Blender extension zip. GitHub runs the tests and prepares each release, and you only have to [publish it](#publish-a-release).
 
 TexTools is packaged from the repository root, which contains the extension manifest, `blender_manifest.toml`, and the registration entry point, `__init__.py`. Do not zip a folder by hand. Blender's build command validates the manifest and leaves out the files that don't belong in the package.
 
@@ -17,7 +17,7 @@ The commands below are for PowerShell and run from the repository root. They exp
 3. Keep the extension ID `textools`, unless you want a separate extension.
 4. Confirm that everything under `assets/` is needed and may be distributed.
 5. If operators or panels changed, update `docs/manual.md` and its images in `docs/ui/`. The [screenshot scripts](screenshots/README.md) make the images.
-6. Complete the section of the version in [CHANGELOG.md](../CHANGELOG.md), and replace "not released yet" with the date. List what users will notice, and leave out internal changes. Let the links lead to the manual of the new tag, so that they still work after later changes.
+6. Complete the section of the version in [CHANGELOG.md](../CHANGELOG.md), and replace "not released yet" with the date, such as 2026-12-31. List what users will notice, and leave out internal changes. Let the links lead to the manual of the new tag, so that they still work after later changes.
 
 ## Run The Tests
 
@@ -29,11 +29,13 @@ The command exits with an error if any test fails. Add module names after `--` t
 
 Run the tests on every supported Blender version.
 
-GitHub does this for each push and pull request, and shows the results under **Actions**. The workflow, [tests.yml](../.github/workflows/tests.yml), builds the zip, installs it, and tests the installed extension. If the supported versions change, update the list of versions there.
+GitHub does this for each push and pull request, and shows the results under **Actions**. The workflow, [tests.yml](../.github/workflows/tests.yml), builds the zip, installs it, and tests the installed extension. The zip is at the bottom of the page of each run, inside `extension.zip`. If the supported versions change, update the list of versions there.
 
 GitHub's computers have no graphics card. The workflow therefore sets the variable `TEXTOOLS_TEST_NO_GPU`, which skips the test that draws the cage in the 3D View. Run the tests on your own computer too before a release.
 
 ## Local Build
+
+Use this to try a change on your own computer. GitHub builds the zip of a release.
 
 1. Validate the manifest:
 
@@ -85,85 +87,41 @@ Remove-Item Env:TEXTOOLS_TEST_PACKAGE
 
 ## Publish A Release
 
-1. Commit the changes.
-2. Create a tag that matches the version in the manifest, and push it:
+1. Commit the changes and push them.
+2. Check the version, the date, and the links of the changelog. This shows the release notes, or what is wrong. It needs Python 3.11 or later:
+
+   ```powershell
+   python .github/release_notes.py v<version>
+   ```
+
+3. Create a tag that matches the version in the manifest, and push it:
 
    ```powershell
    git tag v<version>
    git push origin v<version>
    ```
 
-3. On GitHub, create a release for the tag and attach `dist/textools-<version>.zip`. This is the file that users install with **Install from Disk**.
-4. Copy the section of the version in `CHANGELOG.md` into the release notes, together with the list of links at its end. Add the steps to install the zip.
+4. Wait a few minutes for the [release workflow](../.github/workflows/release.yml). You can follow it under **Actions** on GitHub. It repeats the check of step 2, runs the tests on every supported Blender version, and creates a draft of the release with the tested zip and the notes. Nobody else can see the draft.
+5. Open the draft under **Releases**. Read the notes, and [try the zip](#local-verification).
+6. Click **Edit** and **Publish release**.
 
-Do not edit the contents of the zip. If something is wrong, fix the repository, raise the version, and build again.
+If the workflow stops with an error, nothing is published. Fix the problem, delete the tag, and start again with step 1:
+
+```powershell
+git tag -d v<version>
+git push --delete origin v<version>
+```
+
+Do the same if you find a problem in the draft, and delete the draft too. Otherwise, the workflow stops because it already exists.
+
+Once a release is published, leave its tag and its zip as they are. If something is wrong, fix the repository, raise the version, and make another release.
 
 ## Release Checklist
 
-- The version in `blender_manifest.toml` is new and matches the tag.
+The release workflow checks the version, the changelog, the manifest, the zip, and the tests. Check the rest yourself:
+
 - The README and the manual mention the correct Blender version.
-- `CHANGELOG.md` has the changes and the date of the version, and its links lead to the new tag.
+- `CHANGELOG.md` has all the changes that users will notice.
 - The operator reference in `docs/manual.md` matches the registered operators.
-- The tests pass on every supported Blender version.
-- The manifest and the zip validate.
-- The zip installs in a clean Blender 5, and the panels appear.
-
-## Proposed Release Workflow
-
-Pushing a tag doesn't build or publish anything yet. To automate the release, add a file such as `.github/workflows/release.yml` that runs the commands from this document. In the following outline, replace the step "Install Blender 5" with the ones that download and unpack Blender in [tests.yml](../.github/workflows/tests.yml).
-
-```yaml
-name: Build Extension Release
-
-on:
-  push:
-    tags:
-      - "v*"
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  build-release:
-    runs-on: windows-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Install Blender 5
-        # Use the steps from tests.yml
-        run: |
-          echo "Install Blender 5 here"
-
-      - name: Validate extension
-        run: blender --command extension validate .
-
-      - name: Build extension zip
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist
-          blender --command extension build --source-dir . --output-dir dist
-
-      - name: Find package
-        id: package
-        shell: pwsh
-        run: |
-          $zip = Get-ChildItem dist -Filter "*.zip" | Select-Object -First 1
-          if (-not $zip) { throw "No extension zip was created." }
-          "path=$($zip.FullName)" >> $env:GITHUB_OUTPUT
-          "name=$($zip.Name)" >> $env:GITHUB_OUTPUT
-
-      - name: Upload package artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.package.outputs.name }}
-          path: ${{ steps.package.outputs.path }}
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ steps.package.outputs.path }}
-          generate_release_notes: true
-```
+- The tests also pass on a computer with a graphics card.
+- The zip of the draft installs in a clean Blender 5, and the panels appear.

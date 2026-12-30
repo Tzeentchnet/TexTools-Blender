@@ -1,0 +1,62 @@
+# Creates the draft of a release for each version tag, with the tested zip and the notes from CHANGELOG.md.
+# Nobody else sees the draft until it's published by hand.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Version and changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Check the version and the changelog
+        run: python3 .github/release_notes.py "$GITHUB_REF_NAME"
+
+  tests:
+    name: Tests
+    needs: check
+    uses: ./.github/workflows/tests.yml
+
+  draft:
+    name: Draft
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Get the tested zip
+        uses: actions/download-artifact@v8
+        with:
+          name: extension
+          path: dist
+
+      - name: Create the draft
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          python3 .github/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "::error::There is already a release or a draft for $GITHUB_REF_NAME"
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "dist/textools-$version.zip" --draft --verify-tag \
+            --title "TexTools $version" --notes-file "$RUNNER_TEMP/notes.md"
